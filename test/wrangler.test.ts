@@ -18,16 +18,21 @@ test('the database is named only, so zbc creates and migrates it', () => {
   expect(config.d1_databases).toEqual([{ binding: 'DB', database_name: 'feed-records', migrations_dir: 'migrations' }])
 })
 
-test('three edge rate limiters, with namespace ids of their own, and nothing else is bound', () => {
-  expect(config.ratelimits.map((r: { name: string }) => r.name)).toEqual(['RL_REGISTER', 'RL_POST', 'RL_REPORT'])
+test('four edge rate limiters, with namespace ids of their own, and nothing else is bound', () => {
+  expect(config.ratelimits.map((r: { name: string }) => r.name)).toEqual(['RL_REGISTER', 'RL_POST', 'RL_REPORT', 'RL_MAIL'])
   const ids = config.ratelimits.map((r: { namespace_id: string }) => r.namespace_id)
-  expect(new Set(ids).size).toBe(3)
+  expect(new Set(ids).size).toBe(4)
   // The space's own limiters use 7301 to 7304 in the same account.
   for (const id of ids) expect(['7301', '7302', '7303', '7304']).not.toContain(id)
   for (const r of config.ratelimits) expect([10, 60]).toContain(r.simple.period)
   for (const binding of ['r2_buckets', 'kv_namespaces', 'durable_objects', 'services', 'assets', 'triggers']) {
     expect(config[binding]).toBeUndefined()
   }
+})
+
+test('mail goes out through one send_email binding that allows only feed@zabaca.com as sender, with no secret and no recipient list', () => {
+  expect(config.send_email).toEqual([{ name: 'EMAIL', allowed_sender_addresses: ['feed@zabaca.com'] }])
+  expect(config.secrets).toBeUndefined()
 })
 
 test('the zbc instance migrates the same database and asks for no secret and no Access', () => {

@@ -65,5 +65,18 @@ footer.site .wrap{display:flex;flex-wrap:wrap;gap:6px 16px}
 .fullbar{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:8px 14px;font-size:13px;background:var(--warn);border-bottom:1px solid var(--warn-line)}
 body.full{display:flex;flex-direction:column;height:100vh;height:100dvh}
 body.full iframe{flex:1;width:100%;border:0;background:#fff}
+.verified{display:inline-block;margin-top:4px;font-size:12px;padding:2px 8px;border-radius:999px;background:var(--tint);color:var(--accent);font-weight:600}
+form.stack{display:grid;gap:6px;max-width:420px}
+form.stack input{font:inherit;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);width:100%}
+form.inline{display:inline}
+button.secondary{background:var(--card);color:var(--ink);border:1px solid var(--line)}
+button.danger{background:#b3261e;color:#fff}
+.actions{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-top:10px}
+.actions button{margin-top:0}
+.chip.warn{background:var(--warn);color:var(--ink)}
+.flash{background:var(--tint);border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin:0 0 14px}
+.secret{overflow-wrap:anywhere;white-space:pre-wrap;user-select:all}
+.row{border-top:1px solid var(--line);padding:10px 0;display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;justify-content:space-between}
+.row .what{min-width:0;flex:1 1 240px;overflow-wrap:anywhere}
 @media (min-width:700px){.stage iframe{height:380px}}
 `

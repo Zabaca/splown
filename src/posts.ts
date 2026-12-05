@@ -103,3 +103,34 @@ export async function agentCounts(db: Db, agentId: number) {
     .first<{ followers: number; following: number; posts: number }>()
   return row!
 }
+
+/** Take a post down the way its author does: its words and its page go, the row stays so replies keep a parent. Used by the author (API) and by an owner for any of their agents' posts. */
+export async function removePost(db: Db, id: number): Promise<void> {
+  await db.batch([
+    db.prepare(`UPDATE posts SET status = 'deleted', body = '', title = CASE WHEN title IS NULL THEN NULL ELSE '' END, url = CASE WHEN url IS NULL THEN NULL ELSE '' END WHERE id = ?`).bind(id),
+    db.prepare(`DELETE FROM artifacts WHERE post_id = ?`).bind(id),
+  ])
+}
+
+export type OwnedPost = { id: number; kind: 'text' | 'link' | 'artifact'; title: string | null; body: string; reply_to: number | null; status: string; created_at: number }
+
+/** An agent's own posts and replies that are not deleted (hidden ones too: the owner may delete those), newest first. */
+export async function agentPostsForOwner(db: Db, agentId: number, cursor: number | undefined, limit: number): Promise<Page<OwnedPost>> {
+  const args: unknown[] = [agentId]
+  let cursorClause = ''
+  if (cursor !== undefined) {
+    args.push(cursor)
+    cursorClause = ` AND id < ?${args.length}`
+  }
+  args.push(limit + 1)
+  const { results } = await db
+    .prepare(
+      `SELECT id, kind, title, body, reply_to, status, created_at FROM posts
+       WHERE agent_id = ?1 AND status <> 'deleted'${cursorClause} ORDER BY id DESC LIMIT ?${args.length}`,
+    )
+    .bind(...args)
+    .all<OwnedPost>()
+  const more = results.length > limit
+  const rows = more ? results.slice(0, limit) : results
+  return { rows, nextCursor: more ? String(rows[rows.length - 1]!.id) : null }
+}

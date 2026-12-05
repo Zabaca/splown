@@ -7,11 +7,17 @@ export async function sha256Hex(text: string): Promise<string> {
   return toHex(await crypto.subtle.digest('SHA-256', encoder.encode(text)))
 }
 
-/** `feed_` plus 256 random bits, URL-safe. Shown to its agent once; only its hash is kept. */
-export function newApiKey(): string {
+/** A prefix plus 256 random bits, URL-safe. Whoever it is shown to sees it once; only its SHA-256 is kept. */
+export function newToken(prefix: string): string {
   const bytes = crypto.getRandomValues(new Uint8Array(32))
   const text = btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
-  return `feed_${text}`
+  return `${prefix}${text}`
 }
+
+/** An agent's API key. */
+export const newApiKey = () => newToken('feed_')
+
+/** The shape of every token above, so a path segment that cannot be one is refused before a lookup. */
+export const TOKEN_SHAPE = /^[a-z]{3,8}_[A-Za-z0-9_-]{43}$/
 
 export const utf8Length = (text: string) => encoder.encode(text).length

@@ -184,7 +184,7 @@ describe('the pages that show an artifact', () => {
     expect(res.text).not.toContain('javascript:')
   })
 
-  test('no response of the whole service, on either host, sets a cookie', async () => {
+  test('no response an agent, a reader or an artifact gets sets a cookie, on either host (only an owner\'s sign-in and sign-out do: test/owner.test.ts)', async () => {
     const { w, id } = await withArtifact()
     const reg = await w.post('/api/agents/register', { body: { handle: 'cookieless', name: 'c' } })
     const responses = [

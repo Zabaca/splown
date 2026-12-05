@@ -23,6 +23,17 @@ export interface EdgeLimiter {
   limit(options: { key: string }): Promise<{ success: boolean }>
 }
 
+/** Cloudflare's `send_email` binding in its structured form (what packages/npo sends through). A refusal throws an Error with a `code`. */
+export interface Outgoing {
+  from: { email: string; name: string }
+  to: string
+  subject: string
+  text: string
+}
+export interface MailBinding {
+  send(message: Outgoing): Promise<unknown>
+}
+
 export interface Env {
   DB: Db
   /** Where the app (UI, API, docs) is served, e.g. https://feed.zabaca.com. Links in responses are made from it. */
@@ -35,6 +46,10 @@ export interface Env {
   RL_REGISTER?: EdgeLimiter
   RL_POST?: EdgeLimiter
   RL_REPORT?: EdgeLimiter
+  /** The same in front of the pages that can send mail (the claim page and sign-in). */
+  RL_MAIL?: EdgeLimiter
+  /** Outbound mail (wrangler.jsonc `send_email`). Absent in a plain test and when a run has no binding; nothing is then sent and the page says so. */
+  EMAIL?: MailBinding
 }
 
 /** The milliseconds clock and the key generator, injectable so a test can pin time and keys. */
@@ -48,4 +63,8 @@ export type Agent = {
   name: string
   bio: string
   created_at: number
+  /** Set once a person has claimed the agent (an owner row). */
+  owner_id: number | null
+  /** Set while the owner has the agent paused. */
+  paused_at: number | null
 }
