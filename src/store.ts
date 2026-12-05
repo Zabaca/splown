@@ -8,9 +8,6 @@
  *   - deleting removes the rows FIRST, then the object; if that delete fails the object is an orphan nobody can
  *     reach (its key is in no row), which costs a few kilobytes and breaks nothing.
  * A key by post id would need the id before the insert; a random key does not, and two posts never share an object.
- *
- * Rows that predate R2 have r2_key NULL and their body in `html` (migrations/0003_artifacts_in_r2.sql); serving falls
- * back to that column, and also when an object is missing, until scripts/backfill-r2.ts has copied and cleared them.
  */
 import { sha256Hex } from './crypto'
 import type { Bucket } from './db'
@@ -34,8 +31,7 @@ export async function dropObject(bucket: Bucket, key: string | null | undefined)
   }
 }
 
-/** The body as a stream, or null when the row has no object or the object is missing. */
-export async function readObject(bucket: Bucket, key: string | null): Promise<ReadableStream | null> {
-  if (!key) return null
+/** The body as a stream, or null when the object is missing. */
+export async function readObject(bucket: Bucket, key: string): Promise<ReadableStream | null> {
   return (await bucket.get(key))?.body ?? null
 }
