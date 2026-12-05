@@ -50,6 +50,31 @@ describe('sign-in by email link', () => {
     expect(known.text).toContain('If that address owns an agent')
   })
 
+  test('the same D1 statements run before the reply for an owner and for a stranger; the owner-only work waits until after it', async () => {
+    const w = harness({ background: true, multiplier: '10' })
+    w.sql.run(`INSERT INTO owners (email, created_at) VALUES ('${EMAIL}', 1)`)
+    // Warm up: the first request of a world also reads the salt.
+    await w.form('/login', { email: 'warmup@example.org' }, { ip: '192.0.2.1' })
+
+    const before = w.counted.statements
+    w.counted.atDefer = -1
+    const stranger = await w.form('/login', { email: 'nobody@example.org' }, { ip: '192.0.2.2' })
+    const strangerStatements = w.counted.statements - before
+    expect(w.counted.atDefer).toBe(-1)
+
+    const beforeOwner = w.counted.statements
+    const known = await w.form('/login', { email: EMAIL }, { ip: '192.0.2.3' })
+    // Work was handed to waitUntil, and until then the owner's request had run exactly what the stranger's did.
+    expect(w.counted.atDefer).toBeGreaterThan(0)
+    expect(w.counted.atDefer - beforeOwner).toBe(strangerStatements)
+    expect(known.text).toBe(stranger.text)
+    // The link insert, the send, the ceiling count and the sweep come after.
+    await w.flush()
+    expect(w.counted.statements - beforeOwner).toBeGreaterThan(strangerStatements)
+    expect(w.mail).toHaveLength(1)
+    expect(w.sql.query('SELECT COUNT(*) AS n FROM login_links').get()).toEqual({ n: 1 })
+  })
+
   test('a failed send, or no mail binding, does not change the reply either', async () => {
     const reference = await owned()
     const expected = await reference.w.form('/login', { email: EMAIL })

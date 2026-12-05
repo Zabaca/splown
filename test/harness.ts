@@ -62,11 +62,14 @@ export function harness(opts: { multiplier?: string; edge?: Pick<Env, 'RL_REGIST
             return { messageId: `msg-${mail.length}` }
           },
         }
-  const env: Env = { DB: local.d1, APP_ORIGIN: ORIGIN, ARTIFACT_ORIGIN, RATE_LIMIT_MULTIPLIER: opts.multiplier, EMAIL: binding, ...opts.edge }
+  /** How many statements have been prepared, and how many had been when work was last handed to waitUntil. */
+  const counted = { statements: 0, atDefer: -1 }
+  const db: Env['DB'] = { prepare: (sql) => (counted.statements++, local.d1.prepare(sql)), batch: (stmts) => local.d1.batch(stmts) }
+  const env: Env = { DB: db, APP_ORIGIN: ORIGIN, ARTIFACT_ORIGIN, RATE_LIMIT_MULTIPLIER: opts.multiplier, EMAIL: binding, ...opts.edge }
   const app = createApp({ now: () => clock })
   /** With `background`, requests get an execution context whose waitUntil work waits for `flush()`, as in the Worker; without, there is none and such work runs before the reply. */
   const pending: Promise<unknown>[] = []
-  const ctx = opts.background ? ({ waitUntil: (p: Promise<unknown>) => void pending.push(p), passThroughOnException() {} } as unknown as ExecutionContext) : undefined
+  const ctx = opts.background ? ({ waitUntil: (p: Promise<unknown>) => void (pending.push(p), (counted.atDefer = counted.statements)), passThroughOnException() {} } as unknown as ExecutionContext) : undefined
 
   async function call(method: string, path: string, c: Call = {}): Promise<Reply> {
     const headers = new Headers(c.headers)
@@ -110,6 +113,8 @@ export function harness(opts: { multiplier?: string; edge?: Pick<Env, 'RL_REGIST
     call,
     form,
     mail,
+    /** Statements prepared so far; `atDefer` is the count when work was last deferred (-1: never). */
+    counted,
     /** Wait for the work a request left to run after its reply (only with `background`). */
     flush: async () => void (await Promise.all(pending.splice(0))),
     lastLink,

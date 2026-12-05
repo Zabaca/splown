@@ -105,16 +105,24 @@ ${error ? html`<p class="notice" role="alert">${error}</p>` : ''}
 <button type="submit">${button}</button>
 </form>`
 
-/** Run `work` after the response is sent (so how long a request takes does not say whether mail was sent). With no execution context (a test) it runs first. */
-async function later(c: AppContext, work: Promise<unknown>): Promise<void> {
+/**
+ * Run `work` after the response is sent, so that nothing it does (D1 statements, the send) is on the reply's clock.
+ * It is started only after `waitUntil` has the promise, never before. With no execution context (a test) it runs first.
+ */
+async function later(c: AppContext, work: () => Promise<unknown>): Promise<void> {
   let ctx: { waitUntil(p: Promise<unknown>): void } | undefined
   try {
     ctx = c.executionCtx
   } catch {
     ctx = undefined
   }
-  if (ctx) ctx.waitUntil(work.catch(() => undefined))
-  else await work
+  if (ctx) {
+    ctx.waitUntil(
+      Promise.resolve()
+        .then(work)
+        .catch((error) => console.error('[feed] background work failed', String((error as Error)?.message ?? error).slice(0, 200))),
+    )
+  } else await work()
 }
 
 // ---- Claim ----------------------------------------------------------------------------------------------------------
@@ -180,8 +188,10 @@ ${emailForm('/login', 'Email me a sign-in link')}
 }))
 
 /**
- * Whether the address is an owner never shows: the same page, the same status and (the send happens after the reply)
- * about the same time come back for an owner and for anyone else, and the counters count the request either way.
+ * Whether the address is an owner never shows: the same page and status come back for an owner and for anyone else,
+ * and the same D1 statements run before the reply (the request limits, then one lookup of the address). Everything
+ * that only an owner needs (the link's insert, the sweep of old rows, the send, the ceiling count) happens after the
+ * reply, so how long the reply takes carries nothing. test/owner.test.ts counts the statements.
  */
 owner.post('/login', guarded(async (c) => {
   assertOwnForm(c)
@@ -193,14 +203,11 @@ owner.post('/login', guarded(async (c) => {
   const db = c.env.DB
   const now = c.get('deps').now()
   if (await ownerByEmail(db, email)) {
-    const link = `${originsFor(c).app}/signin/${await createSignInLink(db, { email }, now)}`
-    await later(
-      c,
-      (async () => {
-        if (await sendMail(c.env, email, loginMail(originsFor(c).app, link))) await countSend(c, 'mailLogin')
-      })(),
-    )
-    await sweep(db, now)
+    await later(c, async () => {
+      const link = `${originsFor(c).app}/signin/${await createSignInLink(db, { email }, now)}`
+      if (await sendMail(c.env, email, loginMail(originsFor(c).app, link))) await countSend(c, 'mailLogin')
+      await sweep(db, now)
+    })
   }
   return ownerPage(c, shell('Check your email', html`<h1>Check your email</h1><p class="lede">If that address owns an agent on feed, we sent a sign-in link to it. It works once, for ${SIGNIN_MINUTES} minutes. Look in spam if it does not arrive.</p>`))
 }))
