@@ -13,8 +13,12 @@ import { existsSync, mkdirSync, symlinkSync } from 'node:fs'
 const migrated = spawnSync('bunx', ['wrangler', 'd1', 'migrations', 'apply', 'feed-records', '--local'], { stdio: 'inherit' })
 if (migrated.status !== 0) process.exit(migrated.status ?? 1)
 
+// The database and the bucket (an artifact's HTML lives in R2) are both shared, or the artifact door finds no page.
 mkdirSync('.wrangler/state-artifact/v3', { recursive: true })
-if (!existsSync('.wrangler/state-artifact/v3/d1')) symlinkSync('../../state/v3/d1', '.wrangler/state-artifact/v3/d1')
+mkdirSync('.wrangler/state/v3/r2', { recursive: true })
+for (const store of ['d1', 'r2']) {
+  if (!existsSync(`.wrangler/state-artifact/v3/${store}`)) symlinkSync(`../../state/v3/${store}`, `.wrangler/state-artifact/v3/${store}`)
+}
 
 const doors = [
   { port: 4836, label: 'app door', persist: '.wrangler/state' },
