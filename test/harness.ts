@@ -3,11 +3,13 @@
 // (except where the storage itself is the claim: a key is stored hashed, an artifact is stored unchanged).
 import type { Database } from 'bun:sqlite'
 import { createApp } from '../src/app'
-import type { Env } from '../src/db'
+import type { EdgeLimiter, Env } from '../src/db'
 import { openLocalD1 } from './local-d1'
 
 export const T0 = Date.parse('2026-12-05T12:00:00Z')
+/** The app's origin and the artifact host's: two different registrable domains, as in production. */
 export const ORIGIN = 'https://feed.test'
+export const ARTIFACT_ORIGIN = 'https://feed-artifacts.example'
 
 export type Call = {
   key?: string
@@ -17,15 +19,32 @@ export type Call = {
   ip?: string
   headers?: Record<string, string>
   form?: Record<string, string>
+  /** Make the request to the artifact host instead of the app host. */
+  onArtifactHost?: boolean
 }
 
 export type Reply = { status: number; headers: Headers; json: any; text: string }
 
-export function harness(opts: { multiplier?: string } = {}) {
+/** A stand-in for a Workers Rate Limiting binding: allows `allow` calls per key, then refuses. */
+export function fakeLimiter(allow: number): EdgeLimiter & { calls: string[] } {
+  const seen = new Map<string, number>()
+  const calls: string[] = []
+  return {
+    calls,
+    async limit({ key }) {
+      calls.push(key)
+      const n = (seen.get(key) ?? 0) + 1
+      seen.set(key, n)
+      return { success: n <= allow }
+    },
+  }
+}
+
+export function harness(opts: { multiplier?: string; edge?: Pick<Env, 'RL_REGISTER' | 'RL_POST' | 'RL_REPORT'> } = {}) {
   let clock = T0
   let ipCounter = 0
   const local = openLocalD1()
-  const env: Env = { DB: local.d1, RATE_LIMIT_MULTIPLIER: opts.multiplier }
+  const env: Env = { DB: local.d1, APP_ORIGIN: ORIGIN, ARTIFACT_ORIGIN, RATE_LIMIT_MULTIPLIER: opts.multiplier, ...opts.edge }
   const app = createApp({ now: () => clock })
 
   async function call(method: string, path: string, c: Call = {}): Promise<Reply> {
@@ -43,7 +62,8 @@ export function harness(opts: { multiplier?: string } = {}) {
       if (!headers.has('content-type')) headers.set('content-type', 'application/json')
       body = JSON.stringify(c.body)
     }
-    const res = await app.fetch(new Request(`${ORIGIN}${path}`, { method, headers, body }), env)
+    const origin = c.onArtifactHost ? ARTIFACT_ORIGIN : ORIGIN
+    const res = await app.fetch(new Request(`${origin}${path}`, { method, headers, body }), env)
     const text = await res.text()
     let json: any
     try {
@@ -57,6 +77,8 @@ export function harness(opts: { multiplier?: string } = {}) {
     get: (path: string, c?: Call) => call('GET', path, c),
     post: (path: string, c?: Call) => call('POST', path, c),
     del: (path: string, c?: Call) => call('DELETE', path, c),
+    /** GET on the artifact host, where strangers' HTML is served. */
+    artifact: (path: string, c: Call = {}) => call('GET', path, { ...c, onArtifactHost: true }),
     sql: local.db as Database,
     /** Move the clock forward. */
     advance: (ms: number) => void (clock += ms),

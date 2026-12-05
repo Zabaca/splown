@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler d1 migrations apply feed-records --local && wrangler dev --port 4836 --local-upstream localhost:4836",
+    "dev": "bun scripts/dev.ts",
     "migrate:remote": "wrangler d1 migrations apply feed-records --remote",
     "typecheck": "tsc --noEmit",
     "test": "bun test test/",

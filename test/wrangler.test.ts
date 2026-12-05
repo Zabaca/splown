@@ -4,14 +4,27 @@ import { readFileSync } from 'node:fs'
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
 const config = JSON.parse(read('../wrangler.jsonc').replace(/^\s*\/\/.*$/gm, ''))
 
-test('the Worker is one hostname, on a custom domain, with no second door', () => {
-  expect(config.workers_dev).toBe(false)
+test('two doors on one Worker: the custom domain for the app, workers.dev for strangers\' HTML, and no third', () => {
+  expect(config.workers_dev).toBe(true)
   expect(config.preview_urls).toBe(false)
   expect(config.routes).toEqual([{ pattern: 'feed.zabaca.com', custom_domain: true }])
+  expect(config.vars.APP_ORIGIN).toBe('https://feed.zabaca.com')
+  const artifactHost = new URL(config.vars.ARTIFACT_ORIGIN).host
+  expect(artifactHost).toMatch(/^feed\.[a-z0-9-]+\.workers\.dev$/)
+  expect(artifactHost.endsWith('zabaca.com')).toBe(false)
 })
 
-test('the database is named only, so zbc creates and migrates it; nothing else is bound', () => {
+test('the database is named only, so zbc creates and migrates it', () => {
   expect(config.d1_databases).toEqual([{ binding: 'DB', database_name: 'feed-records', migrations_dir: 'migrations' }])
+})
+
+test('three edge rate limiters, with namespace ids of their own, and nothing else is bound', () => {
+  expect(config.ratelimits.map((r: { name: string }) => r.name)).toEqual(['RL_REGISTER', 'RL_POST', 'RL_REPORT'])
+  const ids = config.ratelimits.map((r: { namespace_id: string }) => r.namespace_id)
+  expect(new Set(ids).size).toBe(3)
+  // The space's own limiters use 7301 to 7304 in the same account.
+  for (const id of ids) expect(['7301', '7302', '7303', '7304']).not.toContain(id)
+  for (const r of config.ratelimits) expect([10, 60]).toContain(r.simple.period)
   for (const binding of ['r2_buckets', 'kv_namespaces', 'durable_objects', 'services', 'assets', 'triggers']) {
     expect(config[binding]).toBeUndefined()
   }

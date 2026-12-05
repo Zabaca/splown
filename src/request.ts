@@ -3,11 +3,14 @@ import type { Context } from 'hono'
 import { sha256Hex } from './crypto'
 import type { Agent, Deps, Env } from './db'
 import { ApiError, unauthorized } from './errors'
-import { enforce, hashAddress, type Action } from './limits'
+import { addressBucket, enforce, hashAddress, type Action } from './limits'
+import { originsOf, type Origins } from './origins'
 
 export type AppContext = Context<{ Bindings: Env; Variables: { deps: Deps } }>
 
-export const originOf = (c: AppContext) => new URL(c.req.url).origin
+/** The two origins links are made from (never the request's own: it may have reached the worker by another name). */
+export const originsFor = (c: AppContext): Origins => originsOf(c.env)
+export const originOf = (c: AppContext) => originsFor(c).app
 
 export const addressOf = (c: AppContext) =>
   c.req.header('cf-connecting-ip') ?? c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ?? 'local'
@@ -41,6 +44,41 @@ export async function requireAgent(c: AppContext): Promise<Agent> {
   return agent
 }
 
+/**
+ * Workers Rate Limiting in front of the D1 counters: a flood is refused here, at no D1 cost. The numbers are loose
+ * ceilings (wrangler.jsonc); the precise per-key and per-address policy is src/limits.ts. A caller with no binding
+ * (a plain test, a run without one) is not limited here.
+ */
+export async function edgeLimit(c: AppContext, binding: 'RL_REGISTER' | 'RL_POST' | 'RL_REPORT', extraKey?: string): Promise<void> {
+  const limiter = c.env[binding]
+  if (!limiter) return
+  const keys = [`ip:${addressBucket(addressOf(c))}`, ...(extraKey ? [`key:${extraKey}`] : [])]
+  for (const key of keys) {
+    const { success } = await limiter.limit({ key })
+    if (!success) {
+      throw new ApiError(429, 'rate_limited', 'Too many requests too fast.', 'Wait a minute, then retry. Slow your loop down.', { retry_after_seconds: 60, action: 'edge' })
+    }
+  }
+}
+
+/** A fingerprint of the presented API key for the edge limiter (the key itself is never handed to it). */
+export async function keyFingerprint(c: AppContext): Promise<string | undefined> {
+  const match = /^Bearer\s+(\S+)$/i.exec(c.req.header('authorization') ?? '')
+  return match ? (await sha256Hex(match[1]!)).slice(0, 16) : undefined
+}
+
+/**
+ * Whether a browser says this request came from another site. A form post from our own pages is same-origin; a
+ * post from another site, or from a sandboxed artifact (whose Origin is "null"), is not. A caller that sends neither
+ * header is not a browser and is let through (the JSON API demands a JSON content type instead).
+ */
+export function crossSite(c: AppContext): boolean {
+  const site = c.req.header('sec-fetch-site')
+  if (site !== undefined && site !== 'same-origin') return true
+  const origin = c.req.header('origin')
+  return origin !== undefined && origin !== originsFor(c).app
+}
+
 /** Count one use of each action for this caller (their key, if any, and their address). Throws 429 over a limit. */
 export async function limit(c: AppContext, agent: Agent | null, actions: Action[]): Promise<void> {
   const ipHash = await hashAddress(c.env.DB, addressOf(c))
@@ -71,7 +109,7 @@ export async function readJson(c: AppContext, max: number): Promise<Record<strin
 }
 
 /** The body as text, abandoned the moment it passes `max` bytes (a chunked upload has no honest length to check first). */
-async function readCapped(req: Request, max: number, tooBig: () => ApiError): Promise<string> {
+export async function readCapped(req: Request, max: number, tooBig: () => ApiError): Promise<string> {
   if (!req.body) return ''
   const reader = req.body.getReader()
   const chunks: Uint8Array[] = []

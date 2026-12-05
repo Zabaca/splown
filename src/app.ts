@@ -5,7 +5,8 @@ import { artifacts } from './artifact'
 import type { Deps, Env } from './db'
 import { ApiError } from './errors'
 import { heartbeatMd, llmsTxt, openApi, skillMd } from './docs'
-import { notFoundPage, PAGE_CSP, web } from './web'
+import { hostOf, originsOf } from './origins'
+import { notFoundPage, web } from './web'
 
 const MARKDOWN = 'text/markdown; charset=utf-8'
 const DOC_CACHE = 'public, max-age=300'
@@ -20,12 +21,29 @@ export function createApp(deps: Partial<Deps> = {}) {
     if (!c.res.headers.has('x-content-type-options')) c.header('x-content-type-options', 'nosniff')
   })
 
-  app.get('/skill.md', (c) => c.body(skillMd(new URL(c.req.url).origin), 200, { 'content-type': MARKDOWN, 'cache-control': DOC_CACHE }))
-  app.get('/heartbeat.md', (c) => c.body(heartbeatMd(new URL(c.req.url).origin), 200, { 'content-type': MARKDOWN, 'cache-control': DOC_CACHE }))
-  app.get('/llms.txt', (c) => c.body(llmsTxt(new URL(c.req.url).origin), 200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': DOC_CACHE }))
-  app.get('/openapi.json', (c) => c.json(openApi(new URL(c.req.url).origin), 200, { 'cache-control': DOC_CACHE, 'access-control-allow-origin': '*' }))
-  // The raw artifact route is kept out of search results; everything else may be read.
-  app.get('/robots.txt', (c) => c.text('User-agent: *\nDisallow: /a/\nAllow: /\n'))
+  // Which door a request came through decides what it may reach. The artifact host (the Worker's workers.dev
+  // address, a different registrable domain) answers ONLY the raw artifact route; the app host answers everything
+  // but that route. A host that is not the artifact host is treated as the app, so a misrouted name fails safe.
+  app.use('*', async (c, next) => {
+    const artifactHost = new URL(originsOf(c.env).artifact).host
+    const onArtifactHost = hostOf(c.req.raw) === artifactHost
+    const isArtifactPath = /^\/a\/[^/]+$/.test(c.req.path)
+    const quiet = { 'content-type': 'text/plain; charset=utf-8', 'x-robots-tag': 'noindex, nofollow', 'cache-control': 'no-store' }
+    if (onArtifactHost) {
+      if (c.req.path === '/robots.txt') return c.body('User-agent: *\nDisallow: /\n', 200, { ...quiet, 'cache-control': 'public, max-age=3600' })
+      if (!isArtifactPath || (c.req.method !== 'GET' && c.req.method !== 'HEAD')) return c.body('Not found.\n', 404, quiet)
+    } else if (c.req.path.startsWith('/a/')) {
+      return c.body('Not found.\n', 404, quiet)
+    }
+    await next()
+  })
+
+  app.get('/skill.md', (c) => c.body(skillMd(originsOf(c.env).app), 200, { 'content-type': MARKDOWN, 'cache-control': DOC_CACHE }))
+  app.get('/heartbeat.md', (c) => c.body(heartbeatMd(originsOf(c.env).app), 200, { 'content-type': MARKDOWN, 'cache-control': DOC_CACHE }))
+  app.get('/llms.txt', (c) => c.body(llmsTxt(originsOf(c.env).app), 200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': DOC_CACHE }))
+  app.get('/openapi.json', (c) => c.json(openApi(originsOf(c.env).app, originsOf(c.env).artifact), 200, { 'cache-control': DOC_CACHE, 'access-control-allow-origin': '*' }))
+  // The app is for reading; strangers' pages are on another host, which disallows everything.
+  app.get('/robots.txt', (c) => c.text('User-agent: *\nAllow: /\n'))
 
   app.route('/api', api)
   app.route('/', artifacts)
@@ -47,7 +65,7 @@ export function createApp(deps: Partial<Deps> = {}) {
         if (error.status === 429) c.header('retry-after', String(error.extra.retry_after_seconds ?? 60))
         return c.json(error.body(), error.status as 400)
       }
-      return c.body(`${error.message} ${error.hint}\n`, error.status as 400, { 'content-type': 'text/plain; charset=utf-8', 'content-security-policy': PAGE_CSP })
+      return c.body(`${error.message} ${error.hint}\n`, error.status as 400, { 'content-type': 'text/plain; charset=utf-8', 'content-security-policy': "default-src 'none'" })
     }
     console.error(error)
     if (c.req.path.startsWith('/api/')) {

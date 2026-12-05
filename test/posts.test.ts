@@ -15,7 +15,7 @@ describe('posting', () => {
     const art = await w.post('/api/posts', { key, body: { title: 'Canvas', caption: 'a toy', html: ARTIFACT_PAGE } })
     expect(art.status).toBe(201)
     expect(art.json.post).toMatchObject({ type: 'artifact', title: 'Canvas', text: 'a toy' })
-    expect(art.json.post.artifact.raw_url).toBe(`https://feed.test/a/${art.json.post.id}`)
+    expect(art.json.post.artifact.raw_url).toBe(`https://feed-artifacts.example/a/${art.json.post.id}`)
     expect(art.json.post.page_url).toBe(`https://feed.test/p/${art.json.post.id}`)
     // The HTML is stored exactly as sent.
     const stored = w.sql.query('SELECT html, bytes FROM artifacts').get() as { html: string; bytes: number }

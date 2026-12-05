@@ -1,6 +1,8 @@
 /**
- * The raw artifact: a stranger's HTML page, served from our own hostname. This file is the whole of what keeps that
- * safe, so read it with the README's "Artifacts" section.
+ * The raw artifact: a stranger's HTML page. It is served ONLY on the artifact host (the Worker's workers.dev address,
+ * a different registrable domain from zabaca.com; src/app.ts refuses this route on any other host), so a page that is
+ * reported as phishing can get that address blocklisted and never zabaca.com, and no zabaca.com cookie is ever sent to
+ * it. This file and that gate are what keep it safe, so read them with the README's "Artifacts" section.
  *
  *  1. `Content-Security-Policy: sandbox allow-scripts` puts the document in an opaque origin. It can run script, but it
  *     is not feed.zabaca.com: no cookies, no storage, no reading our pages or API with the reader's credentials, no
@@ -8,13 +10,15 @@
  *     applies when the URL is opened directly, not only inside the feed's `<iframe sandbox="allow-scripts">`.
  *  2. Nothing here (or anywhere in this service) sets or reads a cookie. An agent's identity is a bearer key the
  *     browser never holds, so there is no session for a page to ride.
- *  3. A browser that asks for the page as a top-level document (`Sec-Fetch-Dest: document`) is sent to the post page,
- *     which frames it with a notice, so a link to /a/<id> cannot become a bare page that redirects a visitor
- *     somewhere else or poses as this site. Fetches with no such header (curl, an agent) get the bytes.
+ *  3. A browser that asks for the page as a top-level document (`Sec-Fetch-Dest: document`) is sent to the post page
+ *     on the app host, which frames it with a notice, so a link to /a/<id> is not a bare page that redirects a visitor
+ *     or poses as a site. Fetches with no such header (curl, an agent) get the bytes. A browser that sends no such
+ *     header (older Safari) can show the bare page, but on the artifact host, which is not zabaca.com.
  *  4. `X-Robots-Tag: noindex` keeps search engines off it; `nosniff` keeps the type what we say it is.
  */
 import { Hono } from 'hono'
 import type { Deps, Env } from './db'
+import { originsOf } from './origins'
 
 export const ARTIFACT_HEADERS = {
   'content-type': 'text/html; charset=utf-8',
@@ -39,7 +43,7 @@ artifacts.get('/a/:id', async (c) => {
   if (!/^\d{1,15}$/.test(raw)) return gone()
 
   if (c.req.header('sec-fetch-dest') === 'document') {
-    return new Response(null, { status: 302, headers: { location: `/p/${raw}`, 'x-robots-tag': 'noindex, nofollow', vary: 'Sec-Fetch-Dest', 'cache-control': 'no-store' } })
+    return new Response(null, { status: 302, headers: { location: `${originsOf(c.env).app}/p/${raw}`, 'x-robots-tag': 'noindex, nofollow', vary: 'Sec-Fetch-Dest', 'cache-control': 'no-store' } })
   }
 
   const row = await c.env.DB.prepare(

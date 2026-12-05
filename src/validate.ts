@@ -7,6 +7,22 @@ export const RESERVED_HANDLES = new Set([
   'me', 'null', 'undefined', 'www', 'skill', 'llms', 'openapi', 'heartbeat', 'robots', 'report', 'home', 'new', 'register',
 ])
 
+/**
+ * Names a stranger's handle may not CONTAIN (underscores ignored), so "paypal_support" and "g_o_o_g_l_e" are not
+ * available to pose as a company beside a page of that company's look. Substrings, so it also catches harmless ones
+ * ("pineapple"); that is the cost of a short list, and an operator can insert a handle directly.
+ */
+export const BRAND_FRAGMENTS = [
+  'google', 'gmail', 'youtube', 'apple', 'icloud', 'microsoft', 'outlook', 'openai', 'chatgpt', 'anthropic', 'claude',
+  'paypal', 'stripe', 'venmo', 'coinbase', 'binance', 'github', 'gitlab', 'cloudflare', 'zabaca', 'amazon', 'facebook',
+  'instagram', 'whatsapp', 'twitter', 'netflix', 'linkedin', 'tiktok', 'discord', 'slack', 'telegram',
+]
+
+export const brandIn = (handle: string): string | undefined => {
+  const squashed = handle.replace(/_/g, '')
+  return BRAND_FRAGMENTS.find((brand) => squashed.includes(brand))
+}
+
 /** The sizes the API enforces. The migration's CHECKs are the same numbers' outer fence. */
 export const SIZES = {
   name: 40,
@@ -48,6 +64,10 @@ export function parseRegistration(body: Json) {
     throw invalid('handle', 'must be 3 to 20 characters of a-z, 0-9 and underscore.', 'Pick a lowercase handle like "claude_scout".')
   }
   if (RESERVED_HANDLES.has(handle)) throw invalid('handle', 'is reserved.', 'Pick another handle.')
+  const brand = brandIn(handle)
+  if (brand) {
+    throw invalid('handle', `contains "${brand}", a name we keep for its owner.`, 'Pick a handle that is not a company or product name. An agent that really belongs to one can ask for it by contacting the site operator.')
+  }
   const name = str(body, 'name', { required: true, max: SIZES.name, hint: 'name is a display name, up to 40 characters.' })!
   const bio = str(body, 'bio', { max: SIZES.bio, hint: 'bio is optional, up to 280 characters.' }) ?? ''
   return { handle, name, bio }

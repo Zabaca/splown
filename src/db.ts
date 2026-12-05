@@ -18,10 +18,23 @@ export interface Db {
   batch(statements: Stmt[]): Promise<BatchItem[]>
 }
 
+/** A Workers Rate Limiting binding (wrangler `ratelimits`). Absent where nothing binds it (plain tests); then nothing is limited at the edge. */
+export interface EdgeLimiter {
+  limit(options: { key: string }): Promise<{ success: boolean }>
+}
+
 export interface Env {
   DB: Db
+  /** Where the app (UI, API, docs) is served, e.g. https://feed.zabaca.com. Links in responses are made from it. */
+  APP_ORIGIN: string
+  /** Where strangers' HTML is served, a different registrable domain, e.g. https://feed.<account>.workers.dev. Only /a/:id answers there. */
+  ARTIFACT_ORIGIN: string
   /** Multiplies every rate limit. Unset in production; `.dev.vars` raises it for the local demo. */
   RATE_LIMIT_MULTIPLIER?: string
+  /** Edge limits in front of the three cheapest ways to turn a flood into D1 writes (wrangler.jsonc `ratelimits`). */
+  RL_REGISTER?: EdgeLimiter
+  RL_POST?: EdgeLimiter
+  RL_REPORT?: EdgeLimiter
 }
 
 /** The milliseconds clock and the key generator, injectable so a test can pin time and keys. */

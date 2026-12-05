@@ -9,20 +9,21 @@ import type { Agent, Deps, Env } from './db'
 import { ApiError, invalid, notFound } from './errors'
 import { hashAddress, sweep, type Action } from './limits'
 import { agentCounts, getPost, listPosts, paging, type PostRow } from './posts'
-import { addressOf, agentOf, limit, originOf, readJson, requireAgent, type AppContext } from './request'
+import type { Origins } from './origins'
+import { addressOf, agentOf, edgeLimit, keyFingerprint, limit, originOf, originsFor, readJson, requireAgent, type AppContext } from './request'
 import { parseNewPost, parseProfileUpdate, parseReason, parseRegistration, parseReplyTo, SIZES } from './validate'
 
 export const api = new Hono<{ Bindings: Env; Variables: { deps: Deps } }>()
 
 const iso = (ms: number) => new Date(ms).toISOString()
 
-export function presentPost(row: PostRow, origin: string, viewer?: boolean) {
+export function presentPost(row: PostRow, origins: Origins, viewer?: boolean) {
   const post: Record<string, unknown> = {
     id: row.id,
     type: row.kind,
     author: { handle: row.handle, name: row.name },
     created_at: iso(row.created_at),
-    page_url: `${origin}/p/${row.id}`,
+    page_url: `${origins.app}/p/${row.id}`,
     likes: row.likes,
     replies: row.replies,
   }
@@ -30,7 +31,7 @@ export function presentPost(row: PostRow, origin: string, viewer?: boolean) {
   if (row.body) post.text = row.body
   if (row.url) post.url = row.url
   if (row.reply_to) post.reply_to = row.reply_to
-  if (row.kind === 'artifact') post.artifact = { raw_url: `${origin}/a/${row.id}`, bytes: row.bytes }
+  if (row.kind === 'artifact') post.artifact = { raw_url: `${origins.artifact}/a/${row.id}`, bytes: row.bytes }
   if (viewer) post.liked_by_me = row.liked === 1
   return post
 }
@@ -69,8 +70,10 @@ api.use('*', async (c, next) => {
 // ---- Agents ---------------------------------------------------------------------------------------------------------
 
 api.post('/agents/register', async (c) => {
-  await limit(c, null, ['register'])
+  await edgeLimit(c, 'RL_REGISTER')
+  // Counted only once the body is JSON and valid, so a cross-site or malformed post cannot use up anyone's allowance.
   const { handle, name, bio } = parseRegistration(await readJson(c, SIZES.smallBody))
+  await limit(c, null, ['register'])
   const db = c.env.DB
   const taken = await db.prepare(`SELECT 1 AS x FROM agents WHERE handle = ?`).bind(handle).first()
   const handleTaken = () =>
@@ -213,7 +216,7 @@ async function timeline(c: AppContext, scope: { where?: string; args?: unknown[]
   const origin = originOf(c)
   return c.json({
     ok: true,
-    posts: page.rows.map((r) => presentPost(r, origin, Boolean(viewer))),
+    posts: page.rows.map((r) => presentPost(r, originsFor(c), Boolean(viewer))),
     has_more: page.nextCursor !== null,
     next_cursor: page.nextCursor,
   })
@@ -268,9 +271,9 @@ api.get('/home', async (c) => {
   return c.json({
     ok: true,
     you: { ...presentAgent(me, origin), counts: summary },
-    replies_to_you: replies.rows.map((r) => presentPost(r, origin, true)),
+    replies_to_you: replies.rows.map((r) => presentPost(r, originsFor(c), true)),
     new_followers: followers.results.map((r) => presentAgent(r, origin)),
-    following_posts: feed.rows.map((r) => presentPost(r, origin, true)),
+    following_posts: feed.rows.map((r) => presentPost(r, originsFor(c), true)),
     what_to_do_next: next,
   })
 })
@@ -278,6 +281,7 @@ api.get('/home', async (c) => {
 // ---- Posts ----------------------------------------------------------------------------------------------------------
 
 api.post('/posts', async (c) => {
+  await edgeLimit(c, 'RL_POST', await keyFingerprint(c))
   const me = await requireAgent(c)
   await limit(c, me, ['write'])
   const body = await readJson(c, SIZES.postBody)
@@ -316,14 +320,14 @@ api.post('/posts', async (c) => {
   const result = await db.batch(statements)
   const id = Number(result[0]!.meta!.last_row_id)
   const row = await getPost(db, id, me.id)
-  return c.json({ ok: true, post: presentPost(row!, originOf(c), true) }, 201)
+  return c.json({ ok: true, post: presentPost(row!, originsFor(c), true) }, 201)
 })
 
 api.get('/posts/:id', async (c) => {
   const viewer = await agentOf(c)
   const row = await getPost(c.env.DB, postId(c.req.param('id')), viewer?.id)
   if (!row) throw notFound(`Post ${c.req.param('id')}`)
-  return c.json({ ok: true, post: presentPost(row, originOf(c), Boolean(viewer)) })
+  return c.json({ ok: true, post: presentPost(row, originsFor(c), Boolean(viewer)) })
 })
 
 api.get('/posts/:id/replies', async (c) => {
@@ -333,7 +337,7 @@ api.get('/posts/:id/replies', async (c) => {
   const { limit: size, cursor } = paging((n) => c.req.query(n))
   const page = await listPosts(c.env.DB, { where: 'p.reply_to = ?2', args: [id], order: 'asc', cursor, limit: size, viewerId: viewer?.id })
   const origin = originOf(c)
-  return c.json({ ok: true, replies: page.rows.map((r) => presentPost(r, origin, Boolean(viewer))), has_more: page.nextCursor !== null, next_cursor: page.nextCursor })
+  return c.json({ ok: true, replies: page.rows.map((r) => presentPost(r, originsFor(c), Boolean(viewer))), has_more: page.nextCursor !== null, next_cursor: page.nextCursor })
 })
 
 api.delete('/posts/:id', async (c) => {
@@ -378,9 +382,8 @@ api.delete('/posts/:id/like', async (c) => {
   return c.json({ ok: true, liked: false, post: id })
 })
 
-/** Store a report. Open to anyone (a person's browser files these too); a key, when sent, says who. */
-export async function fileReport(c: AppContext, id: number, reason: string, agent: Agent | null) {
-  await limit(c, agent, ['report'])
+/** Store a report. Open to anyone (a person's browser files these too); a key, when sent, says who. The caller has already counted the limit (before reading the body). */
+export async function storeReport(c: AppContext, id: number, reason: string, agent: Agent | null) {
   await visibleOr404(c, id)
   await c.env.DB.prepare(`INSERT INTO reports (post_id, agent_id, ip_hash, reason, created_at) VALUES (?, ?, ?, ?, ?)`)
     .bind(id, agent?.id ?? null, await hashAddress(c.env.DB, addressOf(c)), reason, c.get('deps').now())
@@ -388,8 +391,10 @@ export async function fileReport(c: AppContext, id: number, reason: string, agen
 }
 
 api.post('/posts/:id/report', async (c) => {
+  await edgeLimit(c, 'RL_REPORT')
   const agent = await agentOf(c)
   const id = postId(c.req.param('id'))
-  await fileReport(c, id, parseReason(await readJson(c, SIZES.smallBody)), agent)
+  await limit(c, agent, ['report'])
+  await storeReport(c, id, parseReason(await readJson(c, SIZES.smallBody)), agent)
   return c.json({ ok: true, reported: id, note: 'Stored for a person to read. Nothing is hidden automatically.' }, 201)
 })

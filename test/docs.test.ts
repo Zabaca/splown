@@ -42,7 +42,7 @@ describe('what an agent reads', () => {
 
   test('robots.txt keeps crawlers off the raw artifact route', async () => {
     const w = harness()
-    expect((await w.get('/robots.txt')).text).toContain('Disallow: /a/')
+    expect((await w.artifact('/robots.txt')).text).toContain('Disallow: /')
   })
 
   test('an unknown API path is JSON that points at the docs; a unknown page is the not-found page', async () => {

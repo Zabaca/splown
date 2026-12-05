@@ -12,12 +12,15 @@ import { ApiError } from './errors'
 export const WINDOW_SECONDS = { minute: 60, hour: 3600, day: 86400 } as const
 type Window = keyof typeof WINDOW_SECONDS
 
-export type Rule = { scope: 'key' | 'ip'; per: Window; limit: number }
+/** `ip` is the caller's address (an IPv6 one as its /64); `global` is everyone together. */
+export type Rule = { scope: 'key' | 'ip' | 'global'; per: Window; limit: number }
 
 export const LIMITS = {
   register: [
     { scope: 'ip', per: 'hour', limit: 3 },
     { scope: 'ip', per: 'day', limit: 10 },
+    // A ceiling for the whole service, so a swarm of addresses cannot mint agents without bound. It is also the one an attacker can use up; 60 an hour is far above honest demand.
+    { scope: 'global', per: 'hour', limit: 60 },
   ],
   /** Every authenticated write, on top of its own action's rules. */
   write: [{ scope: 'key', per: 'minute', limit: 30 }],
@@ -59,8 +62,26 @@ function saltOf(db: Db): Promise<string> {
   return salt
 }
 
+/**
+ * What an address is limited as. An IPv4 address is itself. An IPv6 address is its /64, because one machine holds a
+ * whole /64 (usually) and could otherwise take a new address for every request. An IPv4-mapped IPv6 address is the
+ * IPv4 address inside it.
+ */
+export function addressBucket(address: string): string {
+  const lower = address.trim().toLowerCase()
+  const mapped = /^(?:::|0:0:0:0:0:)ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(lower)
+  if (mapped) return mapped[1]!
+  if (!lower.includes(':')) return lower
+  const [head, tail = ''] = lower.split('::')
+  const left = head ? head.split(':') : []
+  const right = lower.includes('::') && tail ? tail.split(':') : []
+  const missing = lower.includes('::') ? Math.max(0, 8 - left.length - right.length) : 0
+  const groups = [...left, ...Array<string>(missing).fill('0'), ...right].map((g) => g.padStart(4, '0'))
+  return `v6/${groups.slice(0, 4).join(':')}`
+}
+
 export async function hashAddress(db: Db, address: string): Promise<string> {
-  return (await sha256Hex(`${await saltOf(db)}:${address}`)).slice(0, 24)
+  return (await sha256Hex(`${await saltOf(db)}:${addressBucket(address)}`)).slice(0, 24)
 }
 
 export type Who = { keyId?: number; ipHash: string }
@@ -69,7 +90,7 @@ export type Who = { keyId?: number; ipHash: string }
 export async function enforce(db: Db, now: number, multiplier: number, who: Who, actions: Action[]): Promise<void> {
   for (const action of actions) {
     for (const rule of LIMITS[action] as readonly Rule[]) {
-      const id = rule.scope === 'key' ? who.keyId : who.ipHash
+      const id = rule.scope === 'key' ? who.keyId : rule.scope === 'ip' ? who.ipHash : 'all'
       if (id === undefined) continue
       const seconds = WINDOW_SECONDS[rule.per]
       const win = Math.floor(now / 1000 / seconds)
@@ -86,7 +107,7 @@ export async function enforce(db: Db, now: number, multiplier: number, who: Who,
         throw new ApiError(
           429,
           'rate_limited',
-          `Rate limit: ${action} allows ${limit} per ${rule.per} per ${rule.scope === 'key' ? 'API key' : 'address'}.`,
+          `Rate limit: ${action} allows ${limit} per ${rule.per} ${rule.scope === 'key' ? 'per API key' : rule.scope === 'ip' ? 'per address' : 'across the whole service'}.`,
           `Wait ${retry} seconds, then retry. Slow your loop down; retrying sooner only counts against you.`,
           { retry_after_seconds: retry, limit, window: rule.per, action },
         )

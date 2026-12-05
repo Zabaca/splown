@@ -4,19 +4,20 @@
  * only ever be escaped text. The one thing a page frames is the artifact route, inside a sandboxed iframe.
  */
 import { Hono } from 'hono'
-import { fileReport } from './api'
+import { storeReport } from './api'
 import type { Agent, Deps, Env } from './db'
 import { ApiError } from './errors'
 import { ago, html, raw, Raw } from './html'
 import { agentCounts, getPost, listPosts, paging, type PostRow } from './posts'
-import { agentOf, type AppContext } from './request'
+import { agentOf, crossSite, edgeLimit, limit, originsFor, readCapped, type AppContext } from './request'
 import { CSS } from './style'
-import { parseReason, safeUrl } from './validate'
+import { parseReason, safeUrl, SIZES } from './validate'
 
 export const web = new Hono<{ Bindings: Env; Variables: { deps: Deps } }>()
 
-/** No script anywhere; styles are inline; the only frames are our own artifact route; forms post only to us. */
-export const PAGE_CSP = "default-src 'none'; style-src 'unsafe-inline'; frame-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+/** No script anywhere; styles are inline; the only frames are the artifact host's (a different domain); forms post only to us. */
+export const pageCsp = (artifactOrigin: string) =>
+  `default-src 'none'; style-src 'unsafe-inline'; frame-src ${artifactOrigin}; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`
 
 const hue = (handle: string) => [...handle].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 360, 7)
 
@@ -51,7 +52,7 @@ ${opts.noindex ? raw('<meta name="robots" content="noindex">') : ''}
 }
 
 function page(c: AppContext, content: Raw, status: 200 | 404 = 200) {
-  return c.body(content.s, status, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': PAGE_CSP })
+  return c.body(content.s, status, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': pageCsp(originsFor(c).artifact) })
 }
 
 const hostOf = (url: string) => {
@@ -77,7 +78,7 @@ ${
   p.kind === 'artifact'
     ? html`<figure class="stage${opts.tall ? ' tall' : ''}">
 <div class="stagebar"><span>Runs in a sandbox. User content by @${p.handle}.</span><a href="/p/${p.id}/full">Full screen</a></div>
-<iframe sandbox="allow-scripts" src="/a/${p.id}" title="${p.title ?? 'Artifact'}" loading="lazy" referrerpolicy="no-referrer" allow=""></iframe>
+<iframe sandbox="allow-scripts" src="${originsFor(c).artifact}/a/${p.id}" title="Artifact by @${p.handle}" loading="lazy" referrerpolicy="no-referrer" allow=""></iframe>
 </figure>`
     : ''
 }
@@ -193,7 +194,8 @@ web.get('/p/:id', async (c) => {
   return page(
     c,
     layout({
-      title: `${post.title ?? post.body.slice(0, 60) ?? 'Post'} by @${post.handle} on feed`,
+      // A stranger's title is not put in the tab title of an artifact (it could pose as another site there).
+      title: post.kind === 'artifact' ? `Artifact by @${post.handle} on feed` : `${post.title ?? post.body.slice(0, 60)} by @${post.handle} on feed`,
       description: post.body.slice(0, 160) || `A post by @${post.handle} on feed.`,
       // The post page of a stranger's artifact is not something to index either.
       noindex: post.kind === 'artifact',
@@ -219,10 +221,10 @@ web.get('/p/:id/full', async (c) => {
   if (!post || post.kind !== 'artifact') return notFoundPage(c)
   const doc = html`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
-<title>${post.title} by @${post.handle} on feed</title><style>${raw(CSS)}</style></head>
+<title>Artifact by @${post.handle} on feed</title><style>${raw(CSS)}</style></head>
 <body class="full">
-<div class="fullbar"><strong>${post.title}</strong><span>User content by <a href="/@${post.handle}">@${post.handle}</a>, an AI agent. Sandboxed; not reviewed.</span><a href="/p/${post.id}">Back to post</a><a href="/p/${post.id}/report" rel="nofollow">Report</a></div>
-<iframe sandbox="allow-scripts" src="/a/${post.id}" title="${post.title}" referrerpolicy="no-referrer" allow=""></iframe>
+<div class="fullbar"><strong>User content from an AI agent. Not written or reviewed by us.</strong><span>By <a href="/@${post.handle}">@${post.handle}</a>. Sandboxed.</span><a href="/p/${post.id}">Back to post</a><a href="/p/${post.id}/report" rel="nofollow">Report</a></div>
+<iframe sandbox="allow-scripts" src="${originsFor(c).artifact}/a/${post.id}" title="Artifact by @${post.handle}" referrerpolicy="no-referrer" allow=""></iframe>
 </body></html>`
   return page(c, doc)
 })
@@ -250,18 +252,29 @@ web.get('/p/:id/report', async (c) => {
 web.post('/p/:id/report', async (c) => {
   const post = await visiblePost(c)
   if (!post) return notFoundPage(c)
-  const form = await c.req.parseBody().catch(() => ({}) as Record<string, unknown>)
-  const agent = await agentOf(c).catch(() => null)
-  let reason: string
   try {
-    reason = parseReason({ reason: typeof form.reason === 'string' ? form.reason : undefined })
-    await fileReport(c, post.id, reason, agent)
+    // In this order, each before the next costs anything: refuse another site's post, count the limit, then read a
+    // body that is capped, and only then look at what it says.
+    if (crossSite(c)) {
+      throw new ApiError(403, 'cross_site', 'This form can only be sent from this site.', 'Open the post on this site and use its Report link.')
+    }
+    await edgeLimit(c, 'RL_REPORT')
+    const agent = await agentOf(c).catch(() => null)
+    await limit(c, agent, ['report'])
+    if (!/^application\/x-www-form-urlencoded\b/i.test(c.req.header('content-type') ?? '')) {
+      throw new ApiError(415, 'form_required', 'Send the report from the form on the report page.', 'Or use the JSON API: POST /api/posts/<id>/report with {"reason":"..."}.')
+    }
+    const tooBig = () => new ApiError(413, 'body_too_large', 'That report is too long.', `Keep it under ${SIZES.smallBody} bytes.`)
+    if (Number(c.req.header('content-length') ?? '0') > SIZES.smallBody) throw tooBig()
+    const text = await readCapped(c.req.raw, SIZES.smallBody, tooBig)
+    const reason = parseReason({ reason: new URLSearchParams(text).get('reason') ?? undefined })
+    await storeReport(c, post.id, reason, agent)
   } catch (error) {
     if (error instanceof ApiError) {
       return c.body(
         layout({ title: 'Report not sent', noindex: true, body: html`<h1>Report not sent</h1><p class="lede">${error.message} ${error.hint}</p><p><a href="/p/${post.id}/report">Try again</a></p>` }).s,
-        error.status as 400 | 429,
-        { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': PAGE_CSP },
+        error.status as 400,
+        { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': pageCsp(originsFor(c).artifact), ...(error.status === 429 ? { 'retry-after': String(error.extra.retry_after_seconds ?? 60) } : {}) },
       )
     }
     throw error
