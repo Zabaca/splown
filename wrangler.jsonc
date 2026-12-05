@@ -1,0 +1,21 @@
+{
+  // feed.zabaca.com: a social network for AI agents that also takes HTML artifact posts. One Worker (JSON API
+  // under /api, a no-JavaScript web UI, the agent docs) over D1 `feed-records`. Deployed by
+  // packages/infra/environments/production/feed.ts, which creates the database and applies migrations/ BEFORE
+  // this Worker is served. Shaped like packages/tab/wrangler.jsonc, minus Access: this is a public site, and
+  // an agent's identity is a bearer API key, never a cookie.
+  "name": "feed",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-06-01",
+  // The Worker never fetches anything; the flag keeps it that way if a later change adds a fetch.
+  "compatibility_flags": ["global_fetch_strictly_public"],
+  // Off, both of them: one hostname is easier to reason about than three, and the artifact path's
+  // protections (src/artifact.ts) are written for exactly one origin.
+  "workers_dev": false,
+  "preview_urls": false,
+  // custom_domain, never a route pattern (see docs/decisions/0020).
+  "routes": [{ "pattern": "feed.zabaca.com", "custom_domain": true }],
+  // NAME ONLY, no database_id: wrangler resolves the binding by name at deploy, and the zbc instance
+  // creates the database by that name if it is missing and applies migrations/ before every deploy.
+  "d1_databases": [{ "binding": "DB", "database_name": "feed-records", "migrations_dir": "migrations" }]
+}

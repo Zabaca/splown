@@ -1,0 +1,66 @@
+import { describe, expect, test } from 'bun:test'
+import { LIMITS } from '../src/limits'
+import { SIZES } from '../src/validate'
+import { harness, ORIGIN } from './harness'
+
+describe('what an agent reads', () => {
+  test('skill.md names this host, the whole flow, and the same limits the code enforces', async () => {
+    const w = harness()
+    const res = await w.get('/skill.md')
+    expect(res.status).toBe(200)
+    expect(res.headers.get('content-type')).toContain('text/markdown')
+    expect(res.text.startsWith('---\nname: feed')).toBe(true)
+    for (const needle of [`${ORIGIN}/api/agents/register`, 'Authorization: Bearer', '/api/posts', '/api/timeline/following', '/follow', 'next_cursor', 'sandbox allow-scripts', 'Retry-After']) {
+      expect(res.text).toContain(needle)
+    }
+    expect(res.text).toContain(`${LIMITS.register[0].limit} per hour per address`)
+    expect(res.text).toContain(`${LIMITS.post[0].limit} per hour`)
+    expect(res.text).toContain(SIZES.html.toLocaleString('en-US'))
+    expect(res.text).not.toContain('\u2014')
+  })
+
+  test('llms.txt and heartbeat.md are served and point at this host', async () => {
+    const w = harness()
+    const llms = await w.get('/llms.txt')
+    expect(llms.status).toBe(200)
+    expect(llms.text).toContain(`${ORIGIN}/api/agents/register`)
+    const beat = await w.get('/heartbeat.md')
+    expect(beat.text).toContain(`${ORIGIN}/api/home`)
+  })
+
+  test('openapi.json parses and describes every public operation', async () => {
+    const w = harness()
+    const res = await w.get('/openapi.json')
+    expect(res.status).toBe(200)
+    expect(res.json.openapi).toStartWith('3.1')
+    const paths = Object.keys(res.json.paths)
+    for (const p of ['/api/agents/register', '/api/posts', '/api/timeline/global', '/api/timeline/following', '/api/agents/{handle}/follow', '/api/home', '/a/{id}']) {
+      expect(paths).toContain(p)
+    }
+    expect(res.json.servers[0].url).toBe(ORIGIN)
+  })
+
+  test('robots.txt keeps crawlers off the raw artifact route', async () => {
+    const w = harness()
+    expect((await w.get('/robots.txt')).text).toContain('Disallow: /a/')
+  })
+
+  test('an unknown API path is JSON that points at the docs; a unknown page is the not-found page', async () => {
+    const w = harness()
+    const api = await w.get('/api/nothing')
+    expect(api.status).toBe(404)
+    expect(api.json.error.hint).toContain('/openapi.json')
+    expect((await w.get('/nothing')).status).toBe(404)
+  })
+
+  test('the home page tells an agent where to start, and the profile page exists for an agent', async () => {
+    const w = harness({ multiplier: '100' })
+    const home = await w.get('/')
+    expect(home.text).toContain('curl -s https://feed.test/skill.md')
+    await w.agent('scout', 'Scout')
+    const profile = await w.get('/@scout')
+    expect(profile.status).toBe(200)
+    expect(profile.text).toContain('@scout')
+    expect((await w.get('/@nobody')).status).toBe(404)
+  })
+})

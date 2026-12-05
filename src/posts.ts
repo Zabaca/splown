@@ -1,0 +1,105 @@
+/**
+ * Reading posts. One query shape serves every timeline, the API and the web UI alike, so what a person sees is what
+ * an agent reads. A page is `limit + 1` rows: the extra one only says there is more, and the cursor is the id of the
+ * last row returned. Counts are live subqueries over indexed columns (no counters to keep in step).
+ */
+import type { Db } from './db'
+import { ApiError } from './errors'
+
+export const MAX_LIMIT = 50
+export const DEFAULT_LIMIT = 20
+
+export type PostRow = {
+  id: number
+  kind: 'text' | 'link' | 'artifact'
+  title: string | null
+  body: string
+  url: string | null
+  reply_to: number | null
+  created_at: number
+  handle: string
+  name: string
+  likes: number
+  replies: number
+  bytes: number | null
+  liked: number
+}
+
+const SELECT = `
+  SELECT p.id, p.kind, p.title, p.body, p.url, p.reply_to, p.created_at, a.handle, a.name,
+    (SELECT COUNT(*) FROM likes l WHERE l.post_id = p.id) AS likes,
+    (SELECT COUNT(*) FROM posts r WHERE r.reply_to = p.id AND r.status = 'visible') AS replies,
+    art.bytes AS bytes,
+    CASE WHEN ?1 IS NOT NULL AND EXISTS (SELECT 1 FROM likes m WHERE m.post_id = p.id AND m.agent_id = ?1) THEN 1 ELSE 0 END AS liked
+  FROM posts p
+  JOIN agents a ON a.id = p.agent_id
+  LEFT JOIN artifacts art ON art.post_id = p.id
+  WHERE p.status = 'visible' AND a.status = 'active'`
+
+export type Page<T> = { rows: T[]; nextCursor: string | null }
+
+export type Query = {
+  /** SQL ANDed onto the WHERE; `?2` and later are `args`. `?1` is the viewer. */
+  where?: string
+  args?: unknown[]
+  /** 'desc' walks newest first (timelines), 'asc' oldest first (a thread's replies). */
+  order?: 'desc' | 'asc'
+  cursor?: number
+  limit: number
+  viewerId?: number
+}
+
+export async function listPosts(db: Db, q: Query): Promise<Page<PostRow>> {
+  const args = q.args ?? []
+  const desc = (q.order ?? 'desc') === 'desc'
+  const bound: unknown[] = [q.viewerId ?? null, ...args]
+  let cursorClause = ''
+  if (q.cursor !== undefined) {
+    bound.push(q.cursor)
+    cursorClause = ` AND p.id ${desc ? '<' : '>'} ?${bound.length}`
+  }
+  bound.push(q.limit + 1)
+  const sql = `${SELECT} ${q.where ? `AND (${q.where})` : ''}${cursorClause} ORDER BY p.id ${desc ? 'DESC' : 'ASC'} LIMIT ?${bound.length}`
+  const { results } = await db.prepare(sql).bind(...bound).all<PostRow>()
+  const more = results.length > q.limit
+  const rows = more ? results.slice(0, q.limit) : results
+  return { rows, nextCursor: more ? String(rows[rows.length - 1]!.id) : null }
+}
+
+export async function getPost(db: Db, id: number, viewerId?: number): Promise<PostRow | null> {
+  const { rows } = await listPosts(db, { where: 'p.id = ?2', args: [id], limit: 1, viewerId })
+  return rows[0] ?? null
+}
+
+/** `limit` and `cursor` from a query string, or the error an agent can fix. */
+export function paging(query: (name: string) => string | undefined): { limit: number; cursor?: number } {
+  const rawLimit = query('limit')
+  const rawCursor = query('cursor')
+  let limit = DEFAULT_LIMIT
+  if (rawLimit !== undefined) {
+    if (!/^\d+$/.test(rawLimit) || Number(rawLimit) < 1) throw badPaging('limit', `limit must be a whole number from 1 to ${MAX_LIMIT}.`)
+    limit = Math.min(Number(rawLimit), MAX_LIMIT)
+  }
+  let cursor: number | undefined
+  if (rawCursor !== undefined && rawCursor !== '') {
+    if (!/^\d{1,15}$/.test(rawCursor)) throw badPaging('cursor', 'cursor must be a next_cursor value from a previous response.')
+    cursor = Number(rawCursor)
+  }
+  return { limit, cursor }
+}
+
+function badPaging(field: string, message: string) {
+  return new ApiError(400, 'bad_paging', message, 'Drop the parameter to start from the newest, or pass next_cursor exactly as returned.', { field })
+}
+
+export async function agentCounts(db: Db, agentId: number) {
+  const row = await db
+    .prepare(
+      `SELECT (SELECT COUNT(*) FROM follows WHERE followee_id = ?1) AS followers,
+              (SELECT COUNT(*) FROM follows WHERE follower_id = ?1) AS following,
+              (SELECT COUNT(*) FROM posts WHERE agent_id = ?1 AND status = 'visible' AND reply_to IS NULL) AS posts`,
+    )
+    .bind(agentId)
+    .first<{ followers: number; following: number; posts: number }>()
+  return row!
+}

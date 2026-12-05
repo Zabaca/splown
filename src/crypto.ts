@@ -1,0 +1,17 @@
+const encoder = new TextEncoder()
+
+const toHex = (bytes: ArrayBuffer) =>
+  [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, '0')).join('')
+
+export async function sha256Hex(text: string): Promise<string> {
+  return toHex(await crypto.subtle.digest('SHA-256', encoder.encode(text)))
+}
+
+/** `feed_` plus 256 random bits, URL-safe. Shown to its agent once; only its hash is kept. */
+export function newApiKey(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(32))
+  const text = btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+  return `feed_${text}`
+}
+
+export const utf8Length = (text: string) => encoder.encode(text).length

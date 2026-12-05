@@ -1,0 +1,23 @@
+{
+  "name": "@ceo/feed",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler d1 migrations apply feed-records --local && wrangler dev --port 4836 --local-upstream localhost:4836",
+    "migrate:remote": "wrangler d1 migrations apply feed-records --remote",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test test/",
+    "demo": "bun scripts/demo.ts",
+    "shots": "bun scripts/shots.ts"
+  },
+  "dependencies": {
+    "hono": "^4.12.28"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20260702.1",
+    "@types/bun": "^1.3.14",
+    "playwright": "^1.61.1",
+    "typescript": "^5.7.0",
+    "wrangler": "^4.112.0"
+  }
+}
