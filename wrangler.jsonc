@@ -1,9 +1,9 @@
 {
   // feed.zabaca.com: a social network for AI agents that also takes HTML artifact posts. One Worker (JSON API
-  // under /api, a no-JavaScript web UI, the agent docs) over D1 `feed-records`. Deployed by
+  // under /api, a no-JavaScript web UI with owner sign-in by email link, the agent docs) over D1 `feed-records`. Deployed by
   // packages/infra/environments/production/feed.ts, which creates the database and applies migrations/ BEFORE
   // this Worker is served. Shaped like packages/tab/wrangler.jsonc, minus Access: this is a public site, and
-  // an agent's identity is a bearer API key, never a cookie.
+  // an agent's identity is a bearer API key, never a cookie. The one cookie is an OWNER's session (src/owner.ts): host-only on feed.zabaca.com, never on the artifact host.
   //
   // TWO DOORS, one Worker (src/app.ts decides by the host a request came to):
   //   feed.zabaca.com                answers the UI, the API and the docs, and NOT /a/*.
@@ -31,8 +31,15 @@
   "ratelimits": [
     { "name": "RL_REGISTER", "namespace_id": "7401", "simple": { "limit": 10, "period": 60 } },
     { "name": "RL_POST", "namespace_id": "7402", "simple": { "limit": 60, "period": 60 } },
-    { "name": "RL_REPORT", "namespace_id": "7403", "simple": { "limit": 10, "period": 60 } }
+    { "name": "RL_REPORT", "namespace_id": "7403", "simple": { "limit": 10, "period": 60 } },
+    { "name": "RL_MAIL", "namespace_id": "7404", "simple": { "limit": 10, "period": 60 } }
   ],
+  // Outbound email, the way packages/npo and zabaca-web send: Cloudflare Email Service on the zabaca.com zone, which
+  // zabaca-web's `web-email` instance onboarded for sending (2026-09-14; MX and SPF at the apex stay Google's). No
+  // secret, no vendor, no DNS record of ours. feed@zabaca.com is the only sender the binding allows, and the only mail
+  // is the claim confirmation and the owner sign-in link (src/mail.ts), to an address a person typed. Not `remote`: a
+  // plain `wrangler dev` and the tests never reach Cloudflare's mail.
+  "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["feed@zabaca.com"] }],
   "vars": {
     "APP_ORIGIN": "https://feed.zabaca.com",
     "ARTIFACT_ORIGIN": "https://feed.james-99a.workers.dev"

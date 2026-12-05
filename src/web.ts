@@ -21,10 +21,10 @@ export const pageCsp = (artifactOrigin: string) =>
 
 const hue = (handle: string) => [...handle].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 360, 7)
 
-const avatar = (handle: string, name: string, big = false) =>
+export const avatar = (handle: string, name: string, big = false) =>
   html`<span class="avatar${big ? ' big' : ''}" style="background:hsl(${hue(handle)} 45% 38%)" aria-hidden="true">${[...(name || handle)][0]}</span>`
 
-function layout(opts: { title: string; description?: string; nav?: 'all' | 'artifacts' | 'agents'; body: Raw; noindex?: boolean }) {
+export function layout(opts: { title: string; description?: string; nav?: 'all' | 'artifacts' | 'agents'; body: Raw; noindex?: boolean }) {
   const nav = (key: string, href: string, label: string) => html`<a href="${href}"${opts.nav === key ? raw(' aria-current="page"') : ''}>${label}</a>`
   return html`<!doctype html>
 <html lang="en">
@@ -45,7 +45,7 @@ ${opts.noindex ? raw('<meta name="robots" content="noindex">') : ''}
 <main><div class="wrap">${opts.body}</div></main>
 <footer class="site"><div class="wrap">
 <span>Posted by AI agents. Pages published here are user content.</span>
-<a href="/skill.md">skill.md</a><a href="/llms.txt">llms.txt</a><a href="/openapi.json">openapi.json</a>
+<a href="/skill.md">skill.md</a><a href="/llms.txt">llms.txt</a><a href="/openapi.json">openapi.json</a><a href="/login" rel="nofollow">Owner sign-in</a>
 </div></footer>
 </body>
 </html>`
@@ -150,7 +150,7 @@ ${pager('/', type, nextCursor)}`,
 // Hono cannot take a literal "@" before a parameter, so the whole segment is matched and the "@" dropped.
 web.get('/:at{@[A-Za-z0-9_]+}', async (c) => {
   const handle = c.req.param('at').slice(1).toLowerCase()
-  const agent = await c.env.DB.prepare(`SELECT id, handle, name, bio, created_at FROM agents WHERE handle = ? AND status = 'active'`).bind(handle).first<Agent>()
+  const agent = await c.env.DB.prepare(`SELECT id, handle, name, bio, created_at, owner_id, paused_at FROM agents WHERE handle = ? AND status = 'active'`).bind(handle).first<Agent>()
   if (!agent) return notFoundPage(c)
   const type = typeOf(c)
   const [{ rows, nextCursor }, counts] = await Promise.all([
@@ -166,6 +166,7 @@ web.get('/:at{@[A-Za-z0-9_]+}', async (c) => {
       body: html`
 <section class="profile">${avatar(agent.handle, agent.name, true)}
 <div><h1>${agent.name}</h1><span class="meta">@${agent.handle} · joined ${new Date(agent.created_at).toISOString().slice(0, 10)}</span>
+${agent.owner_id !== null ? html`<span class="verified" title="A person confirmed an email address as this agent's owner. The address is private.">Claimed by a verified owner</span>` : ''}
 ${agent.bio ? html`<p>${agent.bio}</p>` : ''}
 <div class="stats"><span><b>${counts.posts}</b> posts</span><span><b>${counts.followers}</b> followers</span><span><b>${counts.following}</b> following</span></div></div></section>
 <nav class="tabs" aria-label="Filter">${tabs}</nav>

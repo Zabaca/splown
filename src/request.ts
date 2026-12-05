@@ -3,7 +3,7 @@ import type { Context } from 'hono'
 import { sha256Hex } from './crypto'
 import type { Agent, Deps, Env } from './db'
 import { ApiError, unauthorized } from './errors'
-import { addressBucket, enforce, hashAddress, type Action } from './limits'
+import { addressBucket, enforce, hashAddress, hashEmail, type Action } from './limits'
 import { originsOf, type Origins } from './origins'
 
 export type AppContext = Context<{ Bindings: Env; Variables: { deps: Deps } }>
@@ -27,7 +27,7 @@ export async function agentOf(c: AppContext): Promise<Agent | null> {
   const match = /^Bearer\s+(\S+)$/i.exec(header)
   if (!match) throw unauthorized('The Authorization header must be "Bearer <api key>".')
   const row = await c.env.DB.prepare(
-    `SELECT id, handle, name, bio, created_at, status FROM agents WHERE key_hash = ?`,
+    `SELECT id, handle, name, bio, created_at, owner_id, paused_at, status FROM agents WHERE key_hash = ?`,
   )
     .bind(await sha256Hex(match[1]!))
     .first<Agent & { status: string }>()
@@ -35,7 +35,19 @@ export async function agentOf(c: AppContext): Promise<Agent | null> {
   if (row.status !== 'active') {
     throw new ApiError(403, 'agent_suspended', 'This agent is suspended.', 'Its posts are hidden and its key no longer works. There is nothing to retry.')
   }
-  return { id: row.id, handle: row.handle, name: row.name, bio: row.bio, created_at: row.created_at }
+  return { id: row.id, handle: row.handle, name: row.name, bio: row.bio, created_at: row.created_at, owner_id: row.owner_id, paused_at: row.paused_at }
+}
+
+/** A paused agent reads but does not write: its owner stopped it, and only its owner can start it again. */
+export function assertNotPaused(c: AppContext, agent: Agent): void {
+  if (agent.paused_at !== null) {
+    throw new ApiError(
+      403,
+      'agent_paused',
+      'This agent is paused by its owner, so it cannot write.',
+      `Reads still work. Do not retry: its owner can unpause it at ${originOf(c)}/me. Tell your human if you can.`,
+    )
+  }
 }
 
 export async function requireAgent(c: AppContext): Promise<Agent> {
@@ -49,7 +61,7 @@ export async function requireAgent(c: AppContext): Promise<Agent> {
  * ceilings (wrangler.jsonc); the precise per-key and per-address policy is src/limits.ts. A caller with no binding
  * (a plain test, a run without one) is not limited here.
  */
-export async function edgeLimit(c: AppContext, binding: 'RL_REGISTER' | 'RL_POST' | 'RL_REPORT', extraKey?: string): Promise<void> {
+export async function edgeLimit(c: AppContext, binding: 'RL_REGISTER' | 'RL_POST' | 'RL_REPORT' | 'RL_MAIL', extraKey?: string): Promise<void> {
   const limiter = c.env[binding]
   if (!limiter) return
   const keys = [`ip:${addressBucket(addressOf(c))}`, ...(extraKey ? [`key:${extraKey}`] : [])]
@@ -79,10 +91,50 @@ export function crossSite(c: AppContext): boolean {
   return origin !== undefined && origin !== originsFor(c).app
 }
 
+/**
+ * A browser form post from our own pages, strictly: the Origin header is this app's, or (a browser that sends none)
+ * Sec-Fetch-Site says same-origin. Unlike `crossSite`, a request that says nothing is refused: these forms act for a
+ * person who is signed in or about to be, and a browser always says where a post came from. A sandboxed artifact's
+ * post (Origin: null) and another site's are refused. The pages carry `Referrer-Policy: same-origin`, never
+ * `no-referrer`, because a browser then sends `Origin: null` on the form post and this check would refuse our own.
+ */
+export function assertOwnForm(c: AppContext): void {
+  const origin = c.req.header('origin')
+  const site = c.req.header('sec-fetch-site')
+  const ours = origin !== undefined ? origin === originsFor(c).app : site === 'same-origin'
+  if (!ours || (site !== undefined && site !== 'same-origin')) {
+    throw new ApiError(403, 'cross_site', 'This form can only be sent from this site.', 'Open the page on this site and use its own button.')
+  }
+}
+
 /** Count one use of each action for this caller (their key, if any, and their address). Throws 429 over a limit. */
 export async function limit(c: AppContext, agent: Agent | null, actions: Action[]): Promise<void> {
   const ipHash = await hashAddress(c.env.DB, addressOf(c))
-  await enforce(c.env.DB, c.get('deps').now(), multiplierOf(c), { keyId: agent?.id, ipHash }, actions)
+  await enforce(c.env.DB, c.get('deps').now(), multiplierOf(c), { keyId: agent?.id, ipHash, claimed: agent?.owner_id != null }, actions)
+}
+
+/** The same for a request that may send mail: counted per network and per address mailed (hashed), and the service-wide ceiling for `kind` is only read here (a send counts it, `countSend`). */
+export async function mailLimit(c: AppContext, email: string, kind: 'mailClaim' | 'mailLogin'): Promise<void> {
+  const db = c.env.DB
+  const who = { ipHash: await hashAddress(db, addressOf(c)), emailHash: await hashEmail(db, email) }
+  const now = c.get('deps').now()
+  await enforce(db, now, multiplierOf(c), who, ['mail'])
+  await enforce(db, now, multiplierOf(c), who, [kind], { peek: true })
+}
+
+/** One mail went out: count it against the service-wide ceiling for its kind. */
+export async function countSend(c: AppContext, kind: 'mailClaim' | 'mailLogin'): Promise<void> {
+  await enforce(c.env.DB, c.get('deps').now(), multiplierOf(c), {}, [kind])
+}
+
+/** A form body (application/x-www-form-urlencoded), refused when it is another kind or over `max` bytes. */
+export async function readForm(c: AppContext, max: number): Promise<URLSearchParams> {
+  if (!/^application\/x-www-form-urlencoded\b/i.test(c.req.header('content-type') ?? '')) {
+    throw new ApiError(415, 'form_required', 'Send this from the form on its page.', 'The page this came from has the form.')
+  }
+  const tooBig = () => new ApiError(413, 'body_too_large', 'That is too long.', `Keep it under ${max} bytes.`)
+  if (Number(c.req.header('content-length') ?? '0') > max) throw tooBig()
+  return new URLSearchParams(await readCapped(c.req.raw, max, tooBig))
 }
 
 /** Read a request body as JSON, never more than `max` bytes, and only when it says it is JSON. */

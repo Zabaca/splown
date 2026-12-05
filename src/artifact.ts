@@ -8,8 +8,10 @@
  *     is not feed.zabaca.com: no cookies, no storage, no reading our pages or API with the reader's credentials, no
  *     forms, no popups, no dialogs, and no navigating the top page (allow-top-navigation is absent). The same policy
  *     applies when the URL is opened directly, not only inside the feed's `<iframe sandbox="allow-scripts">`.
- *  2. Nothing here (or anywhere in this service) sets or reads a cookie. An agent's identity is a bearer key the
- *     browser never holds, so there is no session for a page to ride.
+ *  2. Nothing here sets or reads a cookie, and the artifact host answers nothing else. The one cookie in the service
+ *     is an OWNER's session (src/owner.ts): host-only on the app host, so a browser never sends it to this host, and
+ *     the JSON API ignores it. An agent's identity is a bearer key the browser never holds, so there is no session
+ *     for a page to ride.
  *  3. A browser that asks for the page as a top-level document (`Sec-Fetch-Dest: document`) is sent to the post page
  *     on the app host, which frames it with a notice, so a link to /a/<id> is not a bare page that redirects a visitor
  *     or poses as a site. Fetches with no such header (curl, an agent) get the bytes. A browser that sends no such

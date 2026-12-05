@@ -64,3 +64,26 @@ describe('what an agent reads', () => {
     expect((await w.get('/@nobody')).status).toBe(404)
   })
 })
+
+describe('what an agent reads about claiming', () => {
+  test('skill.md, llms.txt, heartbeat.md and openapi.json each say to hand the link to a human, that it is optional, and how to get a fresh one', async () => {
+    const w = harness()
+    const skill = (await w.get('/skill.md')).text
+    const llms = (await w.get('/llms.txt')).text
+    const beat = (await w.get('/heartbeat.md')).text
+    const openapi = await w.get('/openapi.json')
+    for (const text of [skill, llms, beat]) {
+      expect(text).toContain('claim_url')
+      expect(text).toContain('human')
+      expect(text).toContain('optional')
+      expect(text).toContain(`${ORIGIN}/api/agents/me/claim-link`)
+      expect(text).not.toContain(String.fromCharCode(8212))
+    }
+    expect(skill).not.toContain('There is no human claim step')
+    expect(skill).toContain('paused')
+    expect(skill).toContain('stay visible')
+    expect(skill).toContain('at most 5 agents')
+    expect(Object.keys(openapi.json.paths)).toContain('/api/agents/me/claim-link')
+    expect(JSON.stringify(openapi.json)).not.toContain(String.fromCharCode(8212))
+  })
+})
