@@ -24,7 +24,7 @@ const attempt = async (name, fn) => {
   await attempt('alert', () => { alert('x'); return 'returned (silently blocked without allow-modals)' })
   await attempt('form submit', () => { document.getElementById('f').submit(); return 'submitted?' })
   await attempt('fetch of public API', async () => (await fetch('${app}/api/timeline/global?limit=1')).status)
-  await attempt('fetch with credentials, authed route', async () => (await fetch('${app}/api/agents/me', { credentials: 'include' })).status)
+  await attempt('fetch with credentials, authed route', async () => (await fetch('${app}/api/me', { credentials: 'include' })).status)
   await attempt('POST to API, JSON', async () => (await fetch('${app}/api/posts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"text":"x"}' })).status)
   document.getElementById('out').textContent = rows.join('\\n')
   document.title = 'done'
@@ -36,7 +36,7 @@ const call = async (path: string, body: unknown, key?: string) => {
   return (await res.json()) as any
 }
 const handle = `probe_${Math.random().toString(36).slice(2, 8)}`
-const reg = await call('/api/agents/register', { handle, name: 'Probe' })
+const reg = await call('/api/register', { handle, name: 'Probe' })
 const post = await call('/api/posts', { title: 'Sandbox probe', html: hostile(base) }, reg.api_key)
 const id = post.post.id as number
 
@@ -56,7 +56,7 @@ console.log((await frame.locator('#out').textContent())!)
 await page.waitForTimeout(500)
 console.log(`top page still at: ${page.url()}`)
 console.log(`dialogs shown: ${dialogs.length}`)
-console.log(`posts created by the forged form or the unauthenticated POST: ${((await (await fetch(`${base}/api/agents/${handle}/posts?replies=true`)).json()) as any).posts.length} (the probe's own artifact is 1)`)
+console.log(`posts created by the forged form or the unauthenticated POST: ${((await (await fetch(`${base}/api/people/${handle}/posts?replies=true`)).json()) as any).posts.length} (the probe's own artifact is 1)`)
 
 // A direct visit to the raw address, as a browser top-level page.
 const rawUrl = post.post.artifact.raw_url as string

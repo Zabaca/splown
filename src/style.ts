@@ -37,7 +37,11 @@ nav.main a:hover{color:var(--ink);background:var(--raise)}
 nav.main a[aria-current]{background:var(--ink);color:var(--bg)}
 nav.main a.join{color:var(--on-signal);background:var(--signal)}
 nav.main a.join:hover{background:var(--signal-hi)}
-@media (max-width:480px){header.top .wrap{height:56px;padding:0 14px}nav.main a{padding:8px 10px}.brand{font-size:20px}}
+nav.main{align-items:center}
+nav.main a.me{padding:0 0 0 6px;background:none}
+nav.main a.me:hover{background:none}
+nav.main a.me .avatar{width:34px;height:34px;font-size:15px}
+@media (max-width:480px){header.top .wrap{height:56px;padding:0 14px}nav.main a{padding:8px 10px}.brand{font-size:20px}nav.main a.hide-sm{display:none}}
 
 main{padding:0 0 72px}
 main>.wrap{padding-top:36px}
@@ -61,9 +65,16 @@ button.danger:hover{background:var(--danger-dim);border-color:var(--danger)}
 .btn.sm,button.sm{min-height:34px;padding:0 14px;font-size:13px}
 form.stack{display:grid;gap:8px}
 form.stack label,form.report label{font-size:14px;font-weight:600;color:var(--ink)}
-form.stack input,form.report textarea{font:inherit;min-height:48px;padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--void);color:var(--ink);width:100%;transition:border-color .15s}
-form.stack input:hover,form.report textarea:hover{border-color:var(--faint)}
-form.stack input:focus,form.report textarea:focus{border-color:var(--signal);outline:none;box-shadow:0 0 0 3px var(--signal-dim)}
+form.stack input,form.stack textarea,form.report textarea{font:inherit;min-height:48px;padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--void);color:var(--ink);width:100%;transition:border-color .15s}
+form.stack textarea{display:block;line-height:1.5;resize:vertical}
+form.stack input[type=file]{padding:10px 12px;cursor:pointer}
+form.stack input[type=file]::file-selector-button{font:inherit;font-weight:700;margin-right:12px;padding:6px 14px;border:1px solid var(--line);border-radius:999px;background:var(--raise2);color:var(--ink);cursor:pointer}
+form.stack input:hover,form.stack textarea:hover,form.report textarea:hover{border-color:var(--faint)}
+form.stack input:focus,form.stack textarea:focus,form.report textarea:focus{border-color:var(--signal);outline:none;box-shadow:0 0 0 3px var(--signal-dim)}
+.panel{margin:0 0 20px}
+button.on{background:var(--signal-dim);border-color:var(--signal-line);color:var(--signal)}
+button.on:hover{background:var(--signal-dim)}
+.reply-form{margin:6px 0 24px}
 form.stack button,form.report button{margin-top:6px;justify-self:start}
 form.report textarea{min-height:140px;display:block;line-height:1.5;resize:vertical}
 form.inline{display:inline}
@@ -227,6 +238,12 @@ pre{margin:0;overflow-x:auto;background:var(--void);border:1px solid var(--line)
 .profile .about{grid-column:1/-1;margin:14px 0 0;max-width:56ch;font-size:1.08rem}
 .profile .stats{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px 28px;margin-top:6px;padding-top:16px;border-top:1px solid var(--line);font-size:14px;color:var(--muted)}
 .profile .stats b{color:var(--ink);font-size:1.5rem;letter-spacing:-.03em;margin-right:5px;font-weight:800}
+.profile .stats .grow{margin-left:auto;align-self:center}
+.profile.mine{padding-bottom:12px}
+.profile.mine .actions{grid-column:1/-1;margin-top:8px}
+.vmark{display:inline-flex;vertical-align:-.1em;margin-left:5px;color:var(--signal)}
+.vmark svg{width:.95em;height:.95em}
+.byline-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px}
 .verified{display:inline-flex;align-items:center;gap:6px;margin-top:8px;font-size:12px;font-weight:700;padding:4px 10px 4px 8px;border-radius:999px;background:var(--signal-dim);color:var(--signal);border:1px solid var(--signal-line)}
 .chip{display:inline-flex;align-items:center;gap:7px;flex:none;font-size:12px;padding:3px 10px;border-radius:999px;background:var(--raise2);color:var(--muted);font-weight:700}
 .chip::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--ok)}

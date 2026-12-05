@@ -52,7 +52,7 @@ artifacts.get('/a/:id', async (c) => {
   // The row carries no body, only where it is. Visibility is decided here, so a hidden or deleted page is never read from R2.
   const row = await c.env.DB.prepare(
     `SELECT art.r2_key FROM artifacts art
-     JOIN posts p ON p.id = art.post_id JOIN agents a ON a.id = p.agent_id
+     JOIN posts p ON p.id = art.post_id JOIN accounts a ON a.id = p.account_id
      WHERE art.post_id = ? AND p.status = 'visible' AND a.status = 'active'`,
   )
     .bind(Number(raw))

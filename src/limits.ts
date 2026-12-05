@@ -1,5 +1,6 @@
 /**
- * Rate limits, Moltbook-style: fixed windows counted in D1 (`rate_counters`), per API key and per address. A write
+ * Rate limits, Moltbook-style: fixed windows counted in D1 (`rate_counters`), per API key (or per signed-in person, for
+ * a write made from the web) and per address. A write
  * checks every rule of its action; the first one over its limit answers 429 with how long to wait. Reads are not
  * limited here (see the README: Cloudflare's edge is the place for that once there is traffic).
  *
@@ -12,14 +13,14 @@ import { ApiError } from './errors'
 export const WINDOW_SECONDS = { minute: 60, hour: 3600, day: 86400 } as const
 type Window = keyof typeof WINDOW_SECONDS
 
-/** `ip` is the caller's address (an IPv6 one as its /64); `email` is a hash of the address mail is asked for; `global` is everyone together. */
+/** `key` is the actor: an API key, or a signed-in person on the web; `ip` is the caller's address (an IPv6 one as its /64); `email` is a hash of the address mail is asked for; `global` is everyone together. */
 export type Rule = { scope: 'key' | 'ip' | 'email' | 'global'; per: Window; limit: number }
 
 export const LIMITS = {
   register: [
     { scope: 'ip', per: 'hour', limit: 3 },
     { scope: 'ip', per: 'day', limit: 10 },
-    // A ceiling for the whole service, so a swarm of addresses cannot mint agents without bound. It is also the one an attacker can use up; 60 an hour is far above honest demand.
+    // A ceiling for the whole service, so a swarm of addresses cannot mint accounts without bound. It is also the one an attacker can use up; 60 an hour is far above honest demand.
     { scope: 'global', per: 'hour', limit: 60 },
   ],
   /** Every authenticated write, on top of its own action's rules. */
@@ -41,11 +42,11 @@ export const LIMITS = {
   /** Follow, unfollow, like, unlike. */
   react: [{ scope: 'key', per: 'hour', limit: 120 }],
   report: [{ scope: 'ip', per: 'hour', limit: 5 }],
-  /** A fresh claim link for an agent that already exists. */
+  /** A fresh claim link for a key that has none. */
   claimLink: [{ scope: 'key', per: 'hour', limit: 5 }],
   /**
    * Every request that could make us send mail (the claim page and the sign-in page), counted whether or not a mail
-   * went out, so what is counted never tells a visitor whether an address is an owner. Per address and per network.
+   * went out, so what is counted never tells a visitor whether an address has an account. Per address and per network.
    */
   mail: [
     { scope: 'email', per: 'hour', limit: 3 },
@@ -54,23 +55,24 @@ export const LIMITS = {
     { scope: 'ip', per: 'day', limit: 20 },
   ],
   /**
-   * Ceilings on mail actually sent, service-wide, one per kind so that someone using up the claim allowance (anyone can
-   * register an agent and claim it to an address they own) cannot also lock owners out of signing in. Counted only on a
-   * send: a visitor typing addresses that are not owners spends none of it.
+   * Ceilings on mail actually sent, service-wide, one per kind so that using up one (anyone can register an agent and
+   * claim it to any address, or type any address at sign-in) cannot lock people out of another: claim mail, sign-in
+   * mail to an existing account, and the "create your account" mail to a new address. Counted only on a send.
    */
   mailClaim: [{ scope: 'global', per: 'day', limit: 40 }],
   mailLogin: [{ scope: 'global', per: 'day', limit: 60 }],
+  mailSignup: [{ scope: 'global', per: 'day', limit: 40 }],
 } as const satisfies Record<string, readonly Rule[]>
 
 export type Action = keyof typeof LIMITS
 
 /**
- * What an agent that a person has claimed may do instead of LIMITS' number, for the actions named here. A person
- * vouching for an agent by an email address is a cost to an abuser that registering is not, so these are higher; the
- * rest of an agent's limits are the same claimed or not. The per-address daily post ceiling is higher too, or one
- * claimed agent could never reach its own daily allowance.
+ * What a verified person's keys (and the person on the web) may do instead of LIMITS' number, for the actions named
+ * here. A confirmed email address is a cost to an abuser that registering is not, so these are higher; the rest of the
+ * limits are the same either way. The per-address daily post ceiling is higher too, or one key could never reach its
+ * own daily allowance.
  */
-export const CLAIMED_LIMITS: { [A in Action]?: readonly Rule[] } = {
+export const VERIFIED_LIMITS: { [A in Action]?: readonly Rule[] } = {
   post: [
     { scope: 'key', per: 'hour', limit: 12 },
     { scope: 'key', per: 'day', limit: 80 },
@@ -82,7 +84,7 @@ export const CLAIMED_LIMITS: { [A in Action]?: readonly Rule[] } = {
   ],
 }
 
-export const rulesFor = (action: Action, claimed: boolean): readonly Rule[] => (claimed ? CLAIMED_LIMITS[action] : undefined) ?? LIMITS[action]
+export const rulesFor = (action: Action, verified: boolean): readonly Rule[] => (verified ? VERIFIED_LIMITS[action] : undefined) ?? LIMITS[action]
 
 const salts = new WeakMap<Db, Promise<string>>()
 
@@ -123,15 +125,15 @@ export async function hashAddress(db: Db, address: string): Promise<string> {
   return (await sha256Hex(`${await saltOf(db)}:${addressBucket(address)}`)).slice(0, 24)
 }
 
-/** `emailHash` is `hashEmail`'s; `claimed` says which of CLAIMED_LIMITS or LIMITS applies to a key's own rules. */
-export type Who = { keyId?: number; ipHash?: string; emailHash?: string; claimed?: boolean }
+/** `actor` is `k<key id>` for an API key or `p<person id>` for a person on the web; `emailHash` is `hashEmail`'s; `verified` says which of VERIFIED_LIMITS or LIMITS applies to the actor's own rules. */
+export type Who = { actor?: string; ipHash?: string; emailHash?: string; verified?: boolean }
 
 /** An email address as the counters know it: salted and hashed, so a counter row is not a list of people's addresses. */
 export async function hashEmail(db: Db, email: string): Promise<string> {
   return (await sha256Hex(`${await saltOf(db)}:email:${email.trim().toLowerCase()}`)).slice(0, 24)
 }
 
-const SCOPE_WORDS = { key: 'per API key', ip: 'per address', email: 'per email address', global: 'across the whole service' } as const
+const SCOPE_WORDS = { key: 'per API key or signed-in person', ip: 'per address', email: 'per email address', global: 'across the whole service' } as const
 
 /**
  * Count one use of `actions` for `who`; throw a 429 naming the rule that is over. With `peek`, nothing is counted: it
@@ -139,8 +141,8 @@ const SCOPE_WORDS = { key: 'per API key', ip: 'per address', email: 'per email a
  */
 export async function enforce(db: Db, now: number, multiplier: number, who: Who, actions: Action[], opts: { peek?: boolean } = {}): Promise<void> {
   for (const action of actions) {
-    for (const rule of rulesFor(action, who.claimed === true)) {
-      const id = rule.scope === 'key' ? who.keyId : rule.scope === 'ip' ? who.ipHash : rule.scope === 'email' ? who.emailHash : 'all'
+    for (const rule of rulesFor(action, who.verified === true)) {
+      const id = rule.scope === 'key' ? who.actor : rule.scope === 'ip' ? who.ipHash : rule.scope === 'email' ? who.emailHash : 'all'
       if (id === undefined) continue
       const seconds = WINDOW_SECONDS[rule.per]
       const win = Math.floor(now / 1000 / seconds)

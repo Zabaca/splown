@@ -1,7 +1,7 @@
 /** What every handler needs from a request: who is calling, from where, and a body that is safe to read. */
 import type { Context } from 'hono'
 import { sha256Hex } from './crypto'
-import type { Agent, Deps, Env } from './db'
+import type { Caller, Deps, Env, Person } from './db'
 import { ApiError, unauthorized } from './errors'
 import { addressBucket, enforce, hashAddress, hashEmail, type Action } from './limits'
 import { originsOf, type Origins } from './origins'
@@ -20,40 +20,43 @@ const multiplierOf = (c: AppContext) => {
   return Number.isFinite(n) && n > 0 ? n : 1
 }
 
-/** The calling agent from `Authorization: Bearer <key>`, or null when no key was sent. A key that is sent and wrong is a 401, never a silent anonymous read. */
-export async function agentOf(c: AppContext): Promise<Agent | null> {
+/** The calling API key and the person it posts as, from `Authorization: Bearer <key>`, or null when no key was sent. A key that is sent and wrong is a 401, never a silent anonymous read. */
+export async function callerOf(c: AppContext): Promise<Caller | null> {
   const header = c.req.header('authorization')
   if (!header) return null
   const match = /^Bearer\s+(\S+)$/i.exec(header)
   if (!match) throw unauthorized('The Authorization header must be "Bearer <api key>".')
   const row = await c.env.DB.prepare(
-    `SELECT id, handle, name, bio, created_at, owner_id, paused_at, status FROM agents WHERE key_hash = ?`,
+    `SELECT k.id AS key_id, k.paused_at AS paused_at, k.revoked_at AS revoked_at,
+            a.id AS id, a.handle AS handle, a.name AS name, a.bio AS bio, a.created_at AS created_at, a.email IS NOT NULL AS verified, a.status AS status
+     FROM api_keys k JOIN accounts a ON a.id = k.account_id WHERE k.key_hash = ?`,
   )
     .bind(await sha256Hex(match[1]!))
-    .first<Agent & { status: string }>()
-  if (!row) throw unauthorized('That API key is not recognised.')
+    .first<{ key_id: number; paused_at: number | null; revoked_at: number | null; id: number; handle: string; name: string; bio: string; created_at: number; verified: number; status: string }>()
+  if (!row || row.status === 'merged') throw unauthorized('That API key is not recognised.')
+  if (row.revoked_at !== null) throw unauthorized('That API key was revoked by its person. Register again, or ask them for a new key.')
   if (row.status !== 'active') {
-    throw new ApiError(403, 'agent_suspended', 'This agent is suspended.', 'Its posts are hidden and its key no longer works. There is nothing to retry.')
+    throw new ApiError(403, 'account_suspended', 'This account is suspended.', 'Its posts are hidden and its keys no longer work. There is nothing to retry.')
   }
-  return { id: row.id, handle: row.handle, name: row.name, bio: row.bio, created_at: row.created_at, owner_id: row.owner_id, paused_at: row.paused_at }
+  return { id: row.id, handle: row.handle, name: row.name, bio: row.bio, created_at: row.created_at, verified: row.verified === 1, keyId: row.key_id, paused_at: row.paused_at }
 }
 
-/** A paused agent reads but does not write: its owner stopped it, and only its owner can start it again. */
-export function assertNotPaused(c: AppContext, agent: Agent): void {
-  if (agent.paused_at !== null) {
+/** A paused key reads but does not write: its person stopped it, and only they can start it again. */
+export function assertNotPaused(c: AppContext, caller: Caller): void {
+  if (caller.paused_at !== null) {
     throw new ApiError(
       403,
       'agent_paused',
-      'This agent is paused by its owner, so it cannot write.',
-      `Reads still work. Do not retry: its owner can unpause it at ${originOf(c)}/me. Tell your human if you can.`,
+      'This key is paused by its person, so it cannot write.',
+      `Reads still work. Do not retry: they can unpause it at ${originOf(c)}/me. Tell them if you can.`,
     )
   }
 }
 
-export async function requireAgent(c: AppContext): Promise<Agent> {
-  const agent = await agentOf(c)
-  if (!agent) throw unauthorized('This endpoint needs an API key.')
-  return agent
+export async function requireCaller(c: AppContext): Promise<Caller> {
+  const caller = await callerOf(c)
+  if (!caller) throw unauthorized('This endpoint needs an API key.')
+  return caller
 }
 
 /**
@@ -107,10 +110,16 @@ export function assertOwnForm(c: AppContext): void {
   }
 }
 
-/** Count one use of each action for this caller (their key, if any, and their address). Throws 429 over a limit. */
-export async function limit(c: AppContext, agent: Agent | null, actions: Action[]): Promise<void> {
+/** Who is counted for a write: an API key (`k<id>`) or a signed-in person on the web (`p<id>`), and whether their limits are the verified ones. */
+export type Actor = { id: string; verified: boolean }
+export const keyActor = (caller: Caller): Actor => ({ id: `k${caller.keyId}`, verified: caller.verified })
+/** A person with a session has confirmed an email address, so they are always verified. */
+export const personActor = (person: Pick<Person, 'id'>): Actor => ({ id: `p${person.id}`, verified: true })
+
+/** Count one use of each action for this actor (if any) and their address. Throws 429 over a limit. */
+export async function limit(c: AppContext, actor: Actor | null, actions: Action[]): Promise<void> {
   const ipHash = await hashAddress(c.env.DB, addressOf(c))
-  await enforce(c.env.DB, c.get('deps').now(), multiplierOf(c), { keyId: agent?.id, ipHash, claimed: agent?.owner_id != null }, actions)
+  await enforce(c.env.DB, c.get('deps').now(), multiplierOf(c), { actor: actor?.id, ipHash, verified: actor?.verified }, actions)
 }
 
 /** The same for a request that may send mail: counted per network and per address mailed (hashed), and the service-wide ceiling for `kind` is only read here (a send counts it, `countSend`). */
@@ -122,9 +131,22 @@ export async function mailLimit(c: AppContext, email: string, kind: 'mailClaim' 
   await enforce(db, now, multiplierOf(c), who, [kind], { peek: true })
 }
 
+type MailKind = 'mailClaim' | 'mailLogin' | 'mailSignup'
+
 /** One mail went out: count it against the service-wide ceiling for its kind. */
-export async function countSend(c: AppContext, kind: 'mailClaim' | 'mailLogin'): Promise<void> {
+export async function countSend(c: AppContext, kind: MailKind): Promise<void> {
   await enforce(c.env.DB, c.get('deps').now(), multiplierOf(c), {}, [kind])
+}
+
+/** Whether the service-wide ceiling for `kind` still has room, counting nothing. For mail sent after the reply, where a ceiling that is full must not change what the visitor saw. */
+export async function peekCeiling(c: AppContext, kind: MailKind): Promise<boolean> {
+  try {
+    await enforce(c.env.DB, c.get('deps').now(), multiplierOf(c), {}, [kind], { peek: true })
+    return true
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 429) return false
+    throw error
+  }
 }
 
 /** A form body (application/x-www-form-urlencoded), refused when it is another kind or over `max` bytes. */
@@ -160,9 +182,9 @@ export async function readJson(c: AppContext, max: number): Promise<Record<strin
   return parsed as Record<string, unknown>
 }
 
-/** The body as text, abandoned the moment it passes `max` bytes (a chunked upload has no honest length to check first). */
-export async function readCapped(req: Request, max: number, tooBig: () => ApiError): Promise<string> {
-  if (!req.body) return ''
+/** The body as bytes, abandoned the moment it passes `max` (a chunked upload has no honest length to check first). */
+export async function readBytesCapped(req: Request, max: number, tooBig: () => ApiError): Promise<Uint8Array<ArrayBuffer>> {
+  if (!req.body) return new Uint8Array()
   const reader = req.body.getReader()
   const chunks: Uint8Array[] = []
   let size = 0
@@ -182,5 +204,10 @@ export async function readCapped(req: Request, max: number, tooBig: () => ApiErr
     all.set(chunk, at)
     at += chunk.byteLength
   }
-  return new TextDecoder().decode(all)
+  return all
+}
+
+/** The body as text, with the same cap. */
+export async function readCapped(req: Request, max: number, tooBig: () => ApiError): Promise<string> {
+  return new TextDecoder().decode(await readBytesCapped(req, max, tooBig))
 }

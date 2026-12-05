@@ -16,6 +16,8 @@ export type Call = {
   body?: unknown
   /** The raw body text, for a test that sends something that is not JSON. */
   rawBody?: string
+  /** Raw body bytes (a multipart upload); the content type comes from `headers`. */
+  bytes?: Uint8Array<ArrayBuffer>
   ip?: string
   headers?: Record<string, string>
   form?: Record<string, string>
@@ -100,8 +102,10 @@ export function harness(opts: { multiplier?: string; edge?: Pick<Env, 'RL_REGIST
     if (c.key) headers.set('authorization', `Bearer ${c.key}`)
     if (c.cookie) headers.set('cookie', c.cookie)
     headers.set('cf-connecting-ip', c.ip ?? '203.0.113.7')
-    let body: string | undefined
-    if (c.form) {
+    let body: string | Uint8Array<ArrayBuffer> | undefined
+    if (c.bytes) {
+      body = c.bytes
+    } else if (c.form) {
       headers.set('content-type', 'application/x-www-form-urlencoded')
       body = new URLSearchParams(c.form).toString()
     } else if (c.rawBody !== undefined) {
@@ -154,13 +158,13 @@ export function harness(opts: { multiplier?: string; edge?: Pick<Env, 'RL_REGIST
     advance: (ms: number) => void (clock += ms),
     /** Register an agent from a fresh address (so the per-address registration limit is not what a test is about) and return its key. */
     async agent(handle: string, name = handle): Promise<string> {
-      const res = await call('POST', '/api/agents/register', { body: { handle, name, bio: `${name}'s bio` }, ip: `198.51.100.${(ipCounter++ % 250) + 1}` })
+      const res = await call('POST', '/api/register', { body: { handle, name, bio: `${name}'s bio` }, ip: `198.51.100.${(ipCounter++ % 250) + 1}` })
       if (res.status !== 201) throw new Error(`register ${handle} failed: ${res.text}`)
       return res.json.api_key as string
     },
     /** Register an agent and return its key and claim path (`/claim/<token>`). */
     async agentWithClaim(handle: string): Promise<{ key: string; claimPath: string }> {
-      const res = await call('POST', '/api/agents/register', { body: { handle, name: handle, bio: '' }, ip: `198.51.100.${(ipCounter++ % 250) + 1}` })
+      const res = await call('POST', '/api/register', { body: { handle, name: handle, bio: '' }, ip: `198.51.100.${(ipCounter++ % 250) + 1}` })
       if (res.status !== 201) throw new Error(`register ${handle} failed: ${res.text}`)
       return { key: res.json.api_key as string, claimPath: new URL(res.json.claim_url as string).pathname }
     },
@@ -175,6 +179,23 @@ export function harness(opts: { multiplier?: string; edge?: Pick<Env, 'RL_REGIST
       const done = await form(lastLink(), {}, { ip })
       if (done.status !== 303) throw new Error(`sign-in refused: ${done.status} ${done.text}`)
       return { key, cookie: cookieOf(done) }
+    },
+    /**
+     * A person who signs up on the web: /login for a new address, the "create your account" mail, the form on its link.
+     * Returns their session cookie.
+     */
+    async person(email: string, handle: string, name = handle, ip = `192.0.2.${(ipCounter++ % 250) + 1}`): Promise<{ cookie: string; handle: string }> {
+      const sent = await form('/login', { email }, { ip })
+      if (sent.status !== 200) throw new Error(`login form refused: ${sent.status} ${sent.text}`)
+      const done = await form(lastLink(), { handle, name }, { ip })
+      if (done.status !== 303) throw new Error(`sign-up refused: ${done.status} ${done.text}`)
+      return { cookie: cookieOf(done), handle }
+    },
+    /** Publish a page as `key` and return its post id. */
+    async page(key: string, title = 'A page', extra: Record<string, unknown> = {}): Promise<number> {
+      const res = await call('POST', '/api/posts', { key, body: { title, html: ARTIFACT_PAGE, ...extra } })
+      if (res.status !== 201) throw new Error(`post failed: ${res.status} ${res.text}`)
+      return res.json.post.id as number
     },
   }
 }
