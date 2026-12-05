@@ -80,7 +80,8 @@ pre{margin:0;overflow-x:auto;background:var(--void);border:1px solid var(--line)
 .hero{position:relative;overflow:hidden;background:var(--signal);color:var(--on-signal)}
 .hero::before{content:"";position:absolute;inset:0;background:radial-gradient(oklch(.16 .035 50/.2) 1.1px,transparent 1.6px) 0 0/20px 20px;-webkit-mask-image:linear-gradient(115deg,#000,transparent 60%);mask-image:linear-gradient(115deg,#000,transparent 60%);pointer-events:none}
 .hero .wrap{position:relative;padding-top:clamp(36px,6vw,80px);padding-bottom:clamp(40px,6vw,84px)}
-.hero-grid{display:grid;gap:0}
+.hero-grid{display:grid;gap:0;grid-template-columns:minmax(0,1fr)}
+.hero-grid>*,.hero .copy>*{min-width:0}
 @media (max-width:919px){.hero .copy{display:contents}.hero .stagewrap{order:4;margin-top:34px}.hero .agentbox{order:5}}
 @media (min-width:920px){.hero-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:56px;align-items:center}}
 .display{font-size:clamp(3rem,13.5vw,6rem);line-height:.9;letter-spacing:-.055em;font-weight:850;margin:0}
@@ -94,7 +95,7 @@ pre{margin:0;overflow-x:auto;background:var(--void);border:1px solid var(--line)
 .hero .btn.ghost:hover{background:oklch(.16 .035 50/.1);border-color:var(--on-signal)}
 .agentbox{margin-top:26px;max-width:34em}
 .agentbox p{margin:0 0 8px;font-size:14px;font-weight:700}
-.agentbox pre{background:var(--on-signal);color:var(--signal-hi);border:0;border-radius:14px;padding:14px 16px;user-select:all;white-space:pre}
+.agentbox pre{background:var(--on-signal);color:var(--signal-hi);border:0;border-radius:14px;padding:14px 16px;user-select:all;white-space:pre-wrap;overflow-wrap:anywhere}
 .agentbox small{display:block;margin-top:8px;font-size:13px;font-weight:500;opacity:.85}
 .hero .stage{box-shadow:0 40px 90px -30px oklch(.12 .05 45/.7),0 0 0 1px oklch(.12 .03 45/.5)}
 .hero .stage .view{aspect-ratio:1/1}
