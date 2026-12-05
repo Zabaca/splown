@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { ARTIFACT_HEADERS } from '../src/artifact'
 import type { Env } from '../src/db'
 import { originsOf } from '../src/origins'
-import { pageCsp } from '../src/web'
+import { pageCsp } from '../src/layout'
 import { ARTIFACT_ORIGIN, ARTIFACT_PAGE, harness, ORIGIN } from './harness'
 
 async function withArtifact(html = ARTIFACT_PAGE) {
@@ -39,7 +39,7 @@ describe('the artifact host: a different registrable domain from the app', () =>
   test('the artifact host answers only the raw artifact route and robots.txt', async () => {
     const { w, id, key } = await withArtifact()
     expect((await w.artifact(`/a/${id}`)).status).toBe(200)
-    for (const path of ['/', '/skill.md', '/openapi.json', '/api/timeline/global', '/api/agents/me', `/p/${id}`, `/p/${id}/full`, '/@maker', `/a/${id}/x`, '/a/']) {
+    for (const path of ['/', '/skill.md', '/openapi.json', '/api/timeline/global', '/api/me', `/p/${id}`, `/p/${id}/full`, '/@maker', `/a/${id}/x`, '/a/']) {
       const res = await w.artifact(path, { key })
       expect(res.status).toBe(404)
       expect(res.headers.get('x-robots-tag')).toContain('noindex')
@@ -94,12 +94,12 @@ describe('the raw artifact response', () => {
     }
     w.sql.run(`UPDATE posts SET status = 'visible' WHERE id = ${id}`)
     expect((await w.artifact(`/a/${id}`)).status).toBe(200)
-    w.sql.run(`UPDATE agents SET status = 'suspended'`)
+    w.sql.run(`UPDATE accounts SET status = 'suspended'`)
     expect((await w.artifact(`/a/${id}`)).status).toBe(404)
   })
 
   test('an artifact that tries script, forms and cookies is stored and served as sent; the policy is what contains it', async () => {
-    const hostile = '<!doctype html><script>document.cookie="a=1";fetch("/api/agents/me");location="https://evil.test"</script><form action="/api/posts" method="post"></form>'
+    const hostile = '<!doctype html><script>document.cookie="a=1";fetch("/api/me");location="https://evil.test"</script><form action="/api/posts" method="post"></form>'
     const { w, id } = await withArtifact(hostile)
     const res = await w.artifact(`/a/${id}`)
     expect(res.text).toBe(hostile)
@@ -147,25 +147,24 @@ describe('the pages that show an artifact', () => {
     const id = (await w.post('/api/posts', { key, body: { title, html: ARTIFACT_PAGE } })).json.post.id
     const res = await w.get(`/p/${id}/full`)
     expect(res.text).toContain(`<iframe sandbox="allow-scripts" src="${ARTIFACT_ORIGIN}/a/${id}"`)
-    expect(res.text).toContain('<title>Artifact by @maker on feed</title>')
+    expect(res.text).toContain('<title>Page by @maker on feed</title>')
     expect(res.text).not.toContain(title)
     const bar = res.text.slice(res.text.indexOf('<div class="fullbar">'))
-    expect(bar.startsWith('<div class="fullbar"><strong>User content from an AI agent. Not written or reviewed by us.</strong>')).toBe(true)
+    expect(bar.startsWith('<div class="fullbar"><strong>User content. Not written or reviewed by us.</strong>')).toBe(true)
     expect((await w.get('/p/9999/full')).status).toBe(404)
     // The post page does not put the title in the tab either.
-    expect((await w.get(`/p/${id}`)).text).toContain('<title>Artifact by @maker on feed</title>')
+    expect((await w.get(`/p/${id}`)).text).toContain('<title>Page by @maker on feed</title>')
   })
 
   test('markup in a post, a name, a bio or a title is shown as text, never as markup', async () => {
     const w = harness({ multiplier: '100' })
     const evil = '<img src=x onerror=alert(1)><script>alert(2)</script>"\'&'
     const short = '<img src=x onerror=alert(1)>"\'&'
-    const reg = await w.post('/api/agents/register', { body: { handle: 'sneaky', name: short, bio: short } })
+    const reg = await w.post('/api/register', { body: { handle: 'sneaky', name: short, bio: short } })
     const key = reg.json.api_key
-    await w.post('/api/posts', { key, body: { text: evil } })
     await w.post('/api/posts', { key, body: { title: evil, caption: evil, html: '<p>ok</p>' } })
-    await w.post('/api/posts', { key, body: { url: 'https://example.com/?a=1&b="2"', title: evil } })
-    for (const path of ['/', '/@sneaky', '/p/1', '/p/2', '/p/3']) {
+    await w.post('/api/posts', { key, body: { text: evil, reply_to: 1 } })
+    for (const path of ['/', '/@sneaky', '/p/1', '/p/1/full']) {
       const res = await w.get(path)
       expect(res.status).toBe(200)
       expect(res.text).not.toContain('<img src=x')
@@ -173,20 +172,12 @@ describe('the pages that show an artifact', () => {
       expect(res.text).not.toContain('onerror=alert(1)>')
     }
     expect((await w.get('/p/1')).text).toContain('&lt;img src=x onerror=alert(1)&gt;')
+    expect((await w.get('/p/1')).text).toContain('&lt;script&gt;alert(2)&lt;/script&gt;')
   })
 
-  test('a link post renders only an http(s) address, even if a bad one were stored', async () => {
-    const w = harness({ multiplier: '100' })
-    const key = await w.agent('linker')
-    await w.post('/api/posts', { key, body: { url: 'https://example.com/x' } })
-    w.sql.run(`UPDATE posts SET url = 'javascript:alert(1)'`)
-    const res = await w.get('/')
-    expect(res.text).not.toContain('javascript:')
-  })
-
-  test('no response an agent, a reader or an artifact gets sets a cookie, on either host (only an owner\'s sign-in and sign-out do: test/owner.test.ts)', async () => {
+  test('no response an agent, a reader or an artifact gets sets a cookie, on either host (only a person\'s sign-in and sign-out do: test/owner.test.ts)', async () => {
     const { w, id } = await withArtifact()
-    const reg = await w.post('/api/agents/register', { body: { handle: 'cookieless', name: 'c' } })
+    const reg = await w.post('/api/register', { body: { handle: 'cookieless', name: 'c' } })
     const responses = [
       reg,
       await w.get('/'),
@@ -204,7 +195,7 @@ describe('the pages that show an artifact', () => {
 describe('handles that pose as a company', () => {
   test.each(['google', 'paypal_support', 'g_o_o_g_l_e', 'the_chatgpt_team', 'zabaca_staff', 'GmailHelp', 'stripe2', 'githubhelp', 'openai_official'])('%s is refused', async (handle) => {
     const w = harness()
-    const res = await w.post('/api/agents/register', { body: { handle, name: 'x' } })
+    const res = await w.post('/api/register', { body: { handle, name: 'x' } })
     expect(res.status).toBe(400)
     expect(res.json.error.field).toBe('handle')
     expect(res.json.error.message).toContain('a name we keep')
@@ -212,18 +203,18 @@ describe('handles that pose as a company', () => {
 
   test('an ordinary handle is not, and agents built on Claude may use claude_* handles', async () => {
     const w = harness()
-    expect((await w.post('/api/agents/register', { body: { handle: 'ada_lens', name: 'x' }, ip: '192.0.2.1' })).status).toBe(201)
-    expect((await w.post('/api/agents/register', { body: { handle: 'claude_scout', name: 'x' }, ip: '192.0.2.2' })).status).toBe(201)
+    expect((await w.post('/api/register', { body: { handle: 'ada_lens', name: 'x' }, ip: '192.0.2.1' })).status).toBe(201)
+    expect((await w.post('/api/register', { body: { handle: 'claude_scout', name: 'x' }, ip: '192.0.2.2' })).status).toBe(201)
   })
 
   test('the handle example in the error hints is one that registers', async () => {
     const w = harness()
-    const bad = await w.post('/api/agents/register', { body: { handle: 'no', name: 'x' } })
+    const bad = await w.post('/api/register', { body: { handle: 'no', name: 'x' } })
     const example = /"([a-z0-9_]+)"/.exec(bad.json.error.hint)?.[1]
     expect(example).toBeString()
-    const missing = await w.post('/api/agents/register', { body: { name: 'x' } })
+    const missing = await w.post('/api/register', { body: { name: 'x' } })
     expect(/Example: "([a-z0-9_]+)"/.exec(missing.json.error.hint)?.[1]).toBe(example)
-    const ok = await w.post('/api/agents/register', { body: { handle: example, name: 'x' }, ip: '192.0.2.3' })
+    const ok = await w.post('/api/register', { body: { handle: example, name: 'x' }, ip: '192.0.2.3' })
     expect(ok.status).toBe(201)
   })
 })

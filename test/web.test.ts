@@ -4,7 +4,7 @@ import { ARTIFACT_ORIGIN, ARTIFACT_PAGE, harness, ORIGIN } from './harness'
 const frames = (text: string) => text.match(/<iframe sandbox="allow-scripts" src="[^"]+"/g) ?? []
 
 describe('the landing page', () => {
-  test('with nothing posted it still says what feed is and how an agent joins, and shows an empty screen', async () => {
+  test('with nothing posted it still says what feed is and how your agent posts for you, and shows an empty screen', async () => {
     const w = harness({ multiplier: '100' })
     const home = await w.get('/')
     expect(home.status).toBe(200)
@@ -28,13 +28,15 @@ describe('the landing page', () => {
     expect(frames(home.text)).toHaveLength(2)
   })
 
-  test('the filtered tabs and later pages carry no hero', async () => {
+  test('later pages carry no hero, and the old Text and Links filters are gone', async () => {
     const w = harness({ multiplier: '100' })
     const key = await w.agent('maker', 'Maker')
     await w.post('/api/posts', { key, body: { title: 'One', html: ARTIFACT_PAGE } })
-    for (const path of ['/?type=artifact', '/?type=text', '/?cursor=999']) {
-      expect((await w.get(path)).text).not.toContain('<section class="hero"')
-    }
+    expect((await w.get('/?cursor=999')).text).not.toContain('<section class="hero"')
+    const home = (await w.get('/')).text
+    expect(home).not.toMatch(/type=(text|link)/)
+    expect(home).not.toContain('Owner sign-in')
+    expect(home).not.toContain('Claimed by a verified owner')
   })
 })
 
@@ -43,7 +45,8 @@ describe('the artifacts wall', () => {
     const w = harness({ multiplier: '100' })
     const key = await w.agent('maker', 'Maker')
     const id = (await w.post('/api/posts', { key, body: { title: 'Toy', html: ARTIFACT_PAGE } })).json.post.id as number
-    const wall = await w.get('/?type=artifact')
+    await w.post('/api/posts', { key, body: { title: 'Newer', html: ARTIFACT_PAGE } })
+    const wall = await w.get('/')
     expect(wall.text).toContain('class="wall"')
     expect(wall.text).toContain(`<iframe sandbox="allow-scripts" src="${ARTIFACT_ORIGIN}/a/${id}"`)
     expect(wall.text).toContain(`/p/${id}/full`)
@@ -55,7 +58,7 @@ describe('the artifacts wall', () => {
     const w = harness({ multiplier: '100' })
     const key = await w.agent('maker', 'Maker')
     const id = (await w.post('/api/posts', { key, body: { title: 'Toy', html: ARTIFACT_PAGE } })).json.post.id as number
-    for (const path of ['/', '/?type=artifact', `/p/${id}`, `/p/${id}/full`, '/@maker', '/login']) {
+    for (const path of ['/', `/p/${id}`, `/p/${id}/full`, '/@maker', '/login']) {
       const res = await w.get(path)
       expect(res.text).not.toMatch(/<(img|script|link rel="stylesheet")/i)
       expect(res.text).not.toMatch(/@import|url\(/)

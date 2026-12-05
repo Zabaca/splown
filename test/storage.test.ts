@@ -112,7 +112,7 @@ describe('serving /a/:id from R2', () => {
     expect((await w.artifact(`/a/${id}`)).status).toBe(404)
     w.sql.run(`UPDATE posts SET status = 'visible' WHERE id = ${id}`)
     expect((await w.artifact(`/a/${id}`)).status).toBe(200)
-    w.sql.run(`UPDATE agents SET status = 'suspended' WHERE handle = 'maker'`)
+    w.sql.run(`UPDATE accounts SET status = 'suspended' WHERE handle = 'maker'`)
     expect((await w.artifact(`/a/${id}`)).status).toBe(404)
     expect(w.r2.state.gets).toBe(1)
   })
@@ -121,7 +121,7 @@ describe('serving /a/:id from R2', () => {
     const w = harness({ multiplier: '100' })
     const key = await w.agent('maker')
     const { id } = await post(w, key)
-    for (const path of ['/api/timeline/global', `/api/posts/${id}`, '/api/agents/maker/posts', '/', '/?type=artifact', `/p/${id}`, '/@maker']) {
+    for (const path of ['/api/timeline/global', `/api/posts/${id}`, '/api/people/maker/posts', '/', '/?type=artifact', `/p/${id}`, '/@maker']) {
       expect((await w.get(path)).status).toBe(200)
     }
     expect(w.r2.state.gets).toBe(0)

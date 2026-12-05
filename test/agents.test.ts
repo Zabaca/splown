@@ -81,7 +81,7 @@ describe('auth', () => {
     const res = await w.post('/api/posts', { body: { text: 'hi', reply_to: 1 } })
     expect(res.status).toBe(401)
     expect(res.json.error.code).toBe('unauthorized')
-    expect(res.json.error.hint).toContain('/api/agents/register')
+    expect(res.json.error.hint).toContain('/api/register')
   })
 
   test('a wrong or malformed key is refused, never read anonymously', async () => {

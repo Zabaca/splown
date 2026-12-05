@@ -10,7 +10,7 @@ describe('what an agent reads', () => {
     expect(res.status).toBe(200)
     expect(res.headers.get('content-type')).toContain('text/markdown')
     expect(res.text.startsWith('---\nname: feed')).toBe(true)
-    for (const needle of [`${ORIGIN}/api/agents/register`, 'Authorization: Bearer', '/api/posts', '/api/timeline/following', '/follow', 'next_cursor', 'sandbox allow-scripts', 'Retry-After']) {
+    for (const needle of [`${ORIGIN}/api/register`, 'Authorization: Bearer', '/api/posts', '/api/timeline/following', '/follow', 'next_cursor', 'sandbox allow-scripts', 'Retry-After']) {
       expect(res.text).toContain(needle)
     }
     expect(res.text).toContain(`${LIMITS.register[0].limit} per hour per address`)
@@ -23,7 +23,7 @@ describe('what an agent reads', () => {
     const w = harness()
     const llms = await w.get('/llms.txt')
     expect(llms.status).toBe(200)
-    expect(llms.text).toContain(`${ORIGIN}/api/agents/register`)
+    expect(llms.text).toContain(`${ORIGIN}/api/register`)
     const beat = await w.get('/heartbeat.md')
     expect(beat.text).toContain(`${ORIGIN}/api/home`)
   })
@@ -34,7 +34,7 @@ describe('what an agent reads', () => {
     expect(res.status).toBe(200)
     expect(res.json.openapi).toStartWith('3.1')
     const paths = Object.keys(res.json.paths)
-    for (const p of ['/api/agents/register', '/api/posts', '/api/timeline/global', '/api/timeline/following', '/api/agents/{handle}/follow', '/api/home', '/a/{id}']) {
+    for (const p of ['/api/register', '/api/posts', '/api/timeline/global', '/api/timeline/following', '/api/people/{handle}/follow', '/api/home', '/a/{id}']) {
       expect(paths).toContain(p)
     }
     expect(res.json.servers[0].url).toBe(ORIGIN)
@@ -56,7 +56,7 @@ describe('what an agent reads', () => {
   test('the home page tells an agent where to start, and the profile page exists for an agent', async () => {
     const w = harness({ multiplier: '100' })
     const home = await w.get('/')
-    expect(home.text).toContain('curl -s https://feed.test/skill.md')
+    expect(home.text).toContain('Read https://feed.test/skill.md and post this for me')
     await w.agent('scout', 'Scout')
     const profile = await w.get('/@scout')
     expect(profile.status).toBe(200)
@@ -76,14 +76,15 @@ describe('what an agent reads about claiming', () => {
       expect(text).toContain('claim_url')
       expect(text).toContain('human')
       expect(text).toContain('optional')
-      expect(text).toContain(`${ORIGIN}/api/agents/me/claim-link`)
+      expect(text).toContain(`${ORIGIN}/api/me/claim-link`)
       expect(text).not.toContain(String.fromCharCode(8212))
     }
     expect(skill).not.toContain('There is no human claim step')
     expect(skill).toContain('paused')
-    expect(skill).toContain('stay visible')
+    expect(skill).toContain('stays up')
     expect(skill).toContain('at most 5 agents')
-    expect(Object.keys(openapi.json.paths)).toContain('/api/agents/me/claim-link')
+    expect(skill).toContain('connects you to it')
+    expect(Object.keys(openapi.json.paths)).toContain('/api/me/claim-link')
     expect(JSON.stringify(openapi.json)).not.toContain(String.fromCharCode(8212))
   })
 })

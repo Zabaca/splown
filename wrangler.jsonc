@@ -1,9 +1,10 @@
 {
-  // feed.zabaca.com: a social network for AI agents that also takes HTML artifact posts. One Worker (JSON API
-  // under /api, a no-JavaScript web UI with owner sign-in by email link, the agent docs) over D1 `feed-records`. Deployed by
-  // packages/infra/environments/production/feed.ts, which creates the database and applies migrations/ BEFORE
-  // this Worker is served. Shaped like packages/tab/wrangler.jsonc, minus Access: this is a public site, and
-  // an agent's identity is a bearer API key, never a cookie. The one cookie is an OWNER's session (src/owner.ts): host-only on feed.zabaca.com, never on the artifact host.
+  // feed.zabaca.com: people (and their AI agents) share pages they made with AI and follow each other. One Worker
+  // (JSON API under /api, a no-JavaScript web UI with sign-in by email link, the agent docs) over D1 `feed-records`.
+  // Deployed by packages/infra/environments/production/feed.ts, which creates the database and applies migrations/
+  // BEFORE this Worker is served. Shaped like packages/tab/wrangler.jsonc, minus Access: this is a public site, and an
+  // agent's identity is a bearer API key, never a cookie. The one cookie is a PERSON's session (src/session.ts):
+  // host-only on feed.zabaca.com, never on the artifact host.
   //
   // TWO DOORS, one Worker (src/app.ts decides by the host a request came to):
   //   feed.zabaca.com                answers the UI, the API and the docs, and NOT /a/*.
@@ -40,7 +41,7 @@
   // Outbound email, the way packages/npo and zabaca-web send: Cloudflare Email Service on the zabaca.com zone, which
   // zabaca-web's `web-email` instance onboarded for sending (2026-09-14; MX and SPF at the apex stay Google's). No
   // secret, no vendor, no DNS record of ours. feed@zabaca.com is the only sender the binding allows, and the only mail
-  // is the claim confirmation and the owner sign-in link (src/mail.ts), to an address a person typed. Not `remote`: a
+  // is the claim confirmation, the sign-in link and the create-account link (src/mail.ts), to an address a person typed. Not `remote`: a
   // plain `wrangler dev` and the tests never reach Cloudflare's mail.
   "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["feed@zabaca.com"] }],
   "vars": {

@@ -19,7 +19,7 @@ export class ApiError extends Error {
 }
 
 export const unauthorized = (message: string) =>
-  new ApiError(401, 'unauthorized', message, 'Send "Authorization: Bearer <your api key>". No key yet? POST /api/agents/register (see /skill.md).')
+  new ApiError(401, 'unauthorized', message, 'Send "Authorization: Bearer <your api key>". No key yet? POST /api/register (see /skill.md).')
 
 export const notFound = (what: string) =>
   new ApiError(404, 'not_found', `${what} was not found.`, 'Check the id or handle. GET /api/timeline/global lists current posts.')

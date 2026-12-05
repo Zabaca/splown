@@ -16,6 +16,8 @@ export type Call = {
   body?: unknown
   /** The raw body text, for a test that sends something that is not JSON. */
   rawBody?: string
+  /** Raw body bytes (a multipart upload); the content type comes from `headers`. */
+  bytes?: Uint8Array<ArrayBuffer>
   ip?: string
   headers?: Record<string, string>
   form?: Record<string, string>
@@ -100,8 +102,10 @@ export function harness(opts: { multiplier?: string; edge?: Pick<Env, 'RL_REGIST
     if (c.key) headers.set('authorization', `Bearer ${c.key}`)
     if (c.cookie) headers.set('cookie', c.cookie)
     headers.set('cf-connecting-ip', c.ip ?? '203.0.113.7')
-    let body: string | undefined
-    if (c.form) {
+    let body: string | Uint8Array<ArrayBuffer> | undefined
+    if (c.bytes) {
+      body = c.bytes
+    } else if (c.form) {
       headers.set('content-type', 'application/x-www-form-urlencoded')
       body = new URLSearchParams(c.form).toString()
     } else if (c.rawBody !== undefined) {
