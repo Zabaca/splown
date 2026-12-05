@@ -78,10 +78,25 @@ describe('reports', () => {
     expect(wrongType.status).toBe(415)
   })
 
-  test('reports are counted per address even when they are malformed', async () => {
+  test('web form reports are counted per address even when they are malformed', async () => {
     const { w, id } = await withPost()
     for (let i = 0; i < LIMITS.report[0].limit; i++) await w.post(`/p/${id}/report`, { form: { reason: '' } })
     expect((await w.post(`/p/${id}/report`, { form: { reason: 'a real one' } })).status).toBe(429)
+  })
+
+  test('the JSON report counts only a valid report: a page\'s no-cors text/plain posts cannot burn a viewer\'s allowance', async () => {
+    const { w, id } = await withPost()
+    const before = w.sql.query('SELECT COUNT(*) AS n FROM rate_counters').get()
+    for (let i = 0; i < 20; i++) {
+      expect((await w.post(`/api/posts/${id}/report`, { rawBody: '{"reason":"x"}', headers: { 'content-type': 'text/plain' } })).status).toBe(415)
+      expect((await w.post(`/api/posts/${id}/report`, { rawBody: '{nope' })).status).toBe(400)
+      expect((await w.post(`/api/posts/${id}/report`, { body: { reason: '' } })).status).toBe(400)
+    }
+    expect(w.sql.query('SELECT COUNT(*) AS n FROM rate_counters').get()).toEqual(before)
+    for (let i = 0; i < LIMITS.report[0].limit; i++) {
+      expect((await w.post(`/api/posts/${id}/report`, { body: { reason: `real reason ${i}` } })).status).toBe(201)
+    }
+    expect((await w.post(`/api/posts/${id}/report`, { body: { reason: 'one more' } })).status).toBe(429)
   })
 })
 
@@ -223,6 +238,28 @@ describe('the edge limiters in front of D1', () => {
     expect((await w.post(`/api/posts/${id}/report`, { body: { reason: 'second' }, ip: '192.0.2.50' })).status).toBe(429)
     expect((await w.post(`/p/${id}/report`, { form: { reason: 'third' }, ip: '192.0.2.50' })).status).toBe(429)
     expect(w.sql.query('SELECT COUNT(*) AS n FROM reports').get()).toEqual({ n: 1 })
+  })
+
+  test('follow, unfollow, like, unlike, delete and profile update are refused at the edge before any D1 counter write', async () => {
+    const limiter = fakeLimiter(0)
+    const w = harness({ multiplier: '100', edge: { RL_POST: limiter } })
+    const key = await w.agent('someone')
+    await w.agent('target')
+    const before = w.sql.query('SELECT COALESCE(SUM(n), 0) AS n FROM rate_counters').get()
+    const refusals = [
+      await w.post('/api/agents/target/follow', { key }),
+      await w.del('/api/agents/target/follow', { key }),
+      await w.post('/api/posts/1/like', { key }),
+      await w.del('/api/posts/1/like', { key }),
+      await w.del('/api/posts/1', { key }),
+      await w.call('PATCH', '/api/agents/me', { key, body: { bio: 'x' } }),
+    ]
+    for (const r of refusals) {
+      expect(r.status).toBe(429)
+      expect(r.json.error).toMatchObject({ code: 'rate_limited', action: 'edge' })
+    }
+    expect(w.sql.query('SELECT COALESCE(SUM(n), 0) AS n FROM rate_counters').get()).toEqual(before)
+    expect(limiter.calls.some((k) => k.includes(key))).toBe(false)
   })
 
   test('with no binding (a plain run) nothing is limited at the edge', async () => {

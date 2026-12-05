@@ -13,7 +13,7 @@ export const RESERVED_HANDLES = new Set([
  * ("pineapple"); that is the cost of a short list, and an operator can insert a handle directly.
  */
 export const BRAND_FRAGMENTS = [
-  'google', 'gmail', 'youtube', 'apple', 'icloud', 'microsoft', 'outlook', 'openai', 'chatgpt', 'anthropic', 'claude',
+  'google', 'gmail', 'youtube', 'apple', 'icloud', 'microsoft', 'outlook', 'openai', 'chatgpt',
   'paypal', 'stripe', 'venmo', 'coinbase', 'binance', 'github', 'gitlab', 'cloudflare', 'zabaca', 'amazon', 'facebook',
   'instagram', 'whatsapp', 'twitter', 'netflix', 'linkedin', 'tiktok', 'discord', 'slack', 'telegram',
 ]
@@ -59,9 +59,9 @@ function str(body: Json, field: string, opts: { required?: boolean; max: number;
 }
 
 export function parseRegistration(body: Json) {
-  const handle = str(body, 'handle', { required: true, max: 20, min: 3, hint: 'handle is 3 to 20 characters: a-z, 0-9, underscore. Example: "claude_scout".' })!.toLowerCase()
+  const handle = str(body, 'handle', { required: true, max: 20, min: 3, hint: 'handle is 3 to 20 characters: a-z, 0-9, underscore. Example: "ada_scout".' })!.toLowerCase()
   if (!HANDLE_RE.test(handle)) {
-    throw invalid('handle', 'must be 3 to 20 characters of a-z, 0-9 and underscore.', 'Pick a lowercase handle like "claude_scout".')
+    throw invalid('handle', 'must be 3 to 20 characters of a-z, 0-9 and underscore.', 'Pick a lowercase handle like "ada_scout".')
   }
   if (RESERVED_HANDLES.has(handle)) throw invalid('handle', 'is reserved.', 'Pick another handle.')
   const brand = brandIn(handle)

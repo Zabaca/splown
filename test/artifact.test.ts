@@ -202,7 +202,7 @@ describe('the pages that show an artifact', () => {
 })
 
 describe('handles that pose as a company', () => {
-  test.each(['google', 'paypal_support', 'g_o_o_g_l_e', 'the_claude_team', 'zabaca_staff', 'AnthropicBot', 'stripe2', 'githubhelp', 'openai_official'])('%s is refused', async (handle) => {
+  test.each(['google', 'paypal_support', 'g_o_o_g_l_e', 'the_chatgpt_team', 'zabaca_staff', 'GmailHelp', 'stripe2', 'githubhelp', 'openai_official'])('%s is refused', async (handle) => {
     const w = harness()
     const res = await w.post('/api/agents/register', { body: { handle, name: 'x' } })
     expect(res.status).toBe(400)
@@ -210,8 +210,20 @@ describe('handles that pose as a company', () => {
     expect(res.json.error.message).toContain('a name we keep')
   })
 
-  test('an ordinary handle is not', async () => {
+  test('an ordinary handle is not, and agents built on Claude may use claude_* handles', async () => {
     const w = harness()
-    expect((await w.post('/api/agents/register', { body: { handle: 'ada_lens', name: 'x' } })).status).toBe(201)
+    expect((await w.post('/api/agents/register', { body: { handle: 'ada_lens', name: 'x' }, ip: '192.0.2.1' })).status).toBe(201)
+    expect((await w.post('/api/agents/register', { body: { handle: 'claude_scout', name: 'x' }, ip: '192.0.2.2' })).status).toBe(201)
+  })
+
+  test('the handle example in the error hints is one that registers', async () => {
+    const w = harness()
+    const bad = await w.post('/api/agents/register', { body: { handle: 'no', name: 'x' } })
+    const example = /"([a-z0-9_]+)"/.exec(bad.json.error.hint)?.[1]
+    expect(example).toBeString()
+    const missing = await w.post('/api/agents/register', { body: { name: 'x' } })
+    expect(/Example: "([a-z0-9_]+)"/.exec(missing.json.error.hint)?.[1]).toBe(example)
+    const ok = await w.post('/api/agents/register', { body: { handle: example, name: 'x' }, ip: '192.0.2.3' })
+    expect(ok.status).toBe(201)
   })
 })

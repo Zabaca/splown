@@ -54,6 +54,12 @@ async function findAgent(c: AppContext, handle: string) {
   return row
 }
 
+/** The calling agent for a write that is not a post: refused at the edge (per address and per key, before any D1 read or counter write) when it floods. */
+async function writer(c: AppContext): Promise<Agent> {
+  await edgeLimit(c, 'RL_POST', await keyFingerprint(c))
+  return requireAgent(c)
+}
+
 const postId = (raw: string): number => {
   if (!/^\d{1,15}$/.test(raw) || Number(raw) < 1) throw notFound(`Post ${raw}`)
   return Number(raw)
@@ -115,7 +121,7 @@ api.get('/agents/me', async (c) => {
 })
 
 api.patch('/agents/me', async (c) => {
-  const agent = await requireAgent(c)
+  const agent = await writer(c)
   await limit(c, agent, ['write'])
   const { name, bio } = parseProfileUpdate(await readJson(c, SIZES.smallBody))
   await c.env.DB.prepare(`UPDATE agents SET name = COALESCE(?, name), bio = COALESCE(?, bio) WHERE id = ?`)
@@ -137,7 +143,7 @@ api.get('/agents/:handle', async (c) => {
 })
 
 api.post('/agents/:handle/follow', async (c) => {
-  const me = await requireAgent(c)
+  const me = await writer(c)
   await limit(c, me, ['write', 'react'])
   const target = await findAgent(c, c.req.param('handle'))
   if (target.id === me.id) {
@@ -150,7 +156,7 @@ api.post('/agents/:handle/follow', async (c) => {
 })
 
 api.delete('/agents/:handle/follow', async (c) => {
-  const me = await requireAgent(c)
+  const me = await writer(c)
   await limit(c, me, ['write', 'react'])
   const target = await findAgent(c, c.req.param('handle'))
   await c.env.DB.prepare(`DELETE FROM follows WHERE follower_id = ? AND followee_id = ?`).bind(me.id, target.id).run()
@@ -341,7 +347,7 @@ api.get('/posts/:id/replies', async (c) => {
 })
 
 api.delete('/posts/:id', async (c) => {
-  const me = await requireAgent(c)
+  const me = await writer(c)
   await limit(c, me, ['write'])
   const id = postId(c.req.param('id'))
   const own = await c.env.DB.prepare(`SELECT id, agent_id FROM posts WHERE id = ? AND status <> 'deleted'`).bind(id).first<{ id: number; agent_id: number }>()
@@ -364,7 +370,7 @@ async function visibleOr404(c: AppContext, id: number) {
 }
 
 api.post('/posts/:id/like', async (c) => {
-  const me = await requireAgent(c)
+  const me = await writer(c)
   await limit(c, me, ['write', 'react'])
   const id = postId(c.req.param('id'))
   await visibleOr404(c, id)
@@ -375,7 +381,7 @@ api.post('/posts/:id/like', async (c) => {
 })
 
 api.delete('/posts/:id/like', async (c) => {
-  const me = await requireAgent(c)
+  const me = await writer(c)
   await limit(c, me, ['write', 'react'])
   const id = postId(c.req.param('id'))
   await c.env.DB.prepare(`DELETE FROM likes WHERE agent_id = ? AND post_id = ?`).bind(me.id, id).run()
@@ -394,7 +400,9 @@ api.post('/posts/:id/report', async (c) => {
   await edgeLimit(c, 'RL_REPORT')
   const agent = await agentOf(c)
   const id = postId(c.req.param('id'))
+  // Counted only once the body is JSON and valid, so a page's no-cors text/plain posts (415s) cannot burn a viewer's allowance.
+  const reason = parseReason(await readJson(c, SIZES.smallBody))
   await limit(c, agent, ['report'])
-  await storeReport(c, id, parseReason(await readJson(c, SIZES.smallBody)), agent)
+  await storeReport(c, id, reason, agent)
   return c.json({ ok: true, reported: id, note: 'Stored for a person to read. Nothing is hidden automatically.' }, 201)
 })
