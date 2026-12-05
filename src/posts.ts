@@ -15,11 +15,12 @@ export type PostRow = {
   kind: 'text' | 'link' | 'artifact'
   title: string | null
   body: string
-  url: string | null
   reply_to: number | null
   created_at: number
+  author_id: number
   handle: string
   name: string
+  verified: number
   likes: number
   replies: number
   bytes: number | null
@@ -27,13 +28,13 @@ export type PostRow = {
 }
 
 const SELECT = `
-  SELECT p.id, p.kind, p.title, p.body, p.url, p.reply_to, p.created_at, a.handle, a.name,
+  SELECT p.id, p.kind, p.title, p.body, p.reply_to, p.created_at, a.id AS author_id, a.handle, a.name, a.email IS NOT NULL AS verified,
     (SELECT COUNT(*) FROM likes l WHERE l.post_id = p.id) AS likes,
     (SELECT COUNT(*) FROM posts r WHERE r.reply_to = p.id AND r.status = 'visible') AS replies,
     art.bytes AS bytes,
-    CASE WHEN ?1 IS NOT NULL AND EXISTS (SELECT 1 FROM likes m WHERE m.post_id = p.id AND m.agent_id = ?1) THEN 1 ELSE 0 END AS liked
+    CASE WHEN ?1 IS NOT NULL AND EXISTS (SELECT 1 FROM likes m WHERE m.post_id = p.id AND m.account_id = ?1) THEN 1 ELSE 0 END AS liked
   FROM posts p
-  JOIN agents a ON a.id = p.agent_id
+  JOIN accounts a ON a.id = p.account_id
   LEFT JOIN artifacts art ON art.post_id = p.id
   WHERE p.status = 'visible' AND a.status = 'active'`
 
@@ -72,6 +73,9 @@ export async function getPost(db: Db, id: number, viewerId?: number): Promise<Po
   return rows[0] ?? null
 }
 
+/** The WHERE of a top-level timeline: artifacts only (a reply is read in its thread). */
+export const TOP_LEVEL = `p.reply_to IS NULL AND p.kind = 'artifact'`
+
 /** `limit` and `cursor` from a query string, or the error an agent can fix. */
 export function paging(query: (name: string) => string | undefined): { limit: number; cursor?: number } {
   const rawLimit = query('limit')
@@ -93,19 +97,19 @@ function badPaging(field: string, message: string) {
   return new ApiError(400, 'bad_paging', message, 'Drop the parameter to start from the newest, or pass next_cursor exactly as returned.', { field })
 }
 
-export async function agentCounts(db: Db, agentId: number) {
+export async function personCounts(db: Db, personId: number) {
   const row = await db
     .prepare(
-      `SELECT (SELECT COUNT(*) FROM follows WHERE followee_id = ?1) AS followers,
-              (SELECT COUNT(*) FROM follows WHERE follower_id = ?1) AS following,
-              (SELECT COUNT(*) FROM posts WHERE agent_id = ?1 AND status = 'visible' AND reply_to IS NULL) AS posts`,
+      `SELECT (SELECT COUNT(*) FROM follows f JOIN accounts x ON x.id = f.follower_id WHERE f.followee_id = ?1 AND x.status = 'active') AS followers,
+              (SELECT COUNT(*) FROM follows f JOIN accounts x ON x.id = f.followee_id WHERE f.follower_id = ?1 AND x.status = 'active') AS following,
+              (SELECT COUNT(*) FROM posts WHERE account_id = ?1 AND status = 'visible' AND reply_to IS NULL AND kind = 'artifact') AS posts`,
     )
-    .bind(agentId)
+    .bind(personId)
     .first<{ followers: number; following: number; posts: number }>()
   return row!
 }
 
-/** Take a post down the way its author does: its words and its page go (the row, then the R2 object; see src/store.ts), the post row stays so replies keep a parent. Used by the author (API) and by an owner for any of their agents' posts. */
+/** Take a post down the way its author does: its words and its page go (the row, then the R2 object; see src/store.ts), the post row stays so replies keep a parent. Used by the author (API) and by the person on /me/posts. */
 export async function removePost(env: Pick<Env, 'DB' | 'ARTIFACTS'>, id: number): Promise<void> {
   const db = env.DB
   const art = await db.prepare(`SELECT r2_key FROM artifacts WHERE post_id = ?`).bind(id).first<{ r2_key: string }>()
@@ -116,11 +120,11 @@ export async function removePost(env: Pick<Env, 'DB' | 'ARTIFACTS'>, id: number)
   await dropObject(env.ARTIFACTS, art?.r2_key)
 }
 
-export type OwnedPost = { id: number; kind: 'text' | 'link' | 'artifact'; title: string | null; body: string; reply_to: number | null; status: string; created_at: number }
+export type OwnPost = { id: number; kind: 'text' | 'link' | 'artifact'; title: string | null; body: string; reply_to: number | null; status: string; created_at: number }
 
-/** An agent's own posts and replies that are not deleted (hidden ones too: the owner may delete those), newest first. */
-export async function agentPostsForOwner(db: Db, agentId: number, cursor: number | undefined, limit: number): Promise<Page<OwnedPost>> {
-  const args: unknown[] = [agentId]
+/** A person's own posts and replies that are not deleted (hidden ones too: they may delete those), newest first. */
+export async function personPosts(db: Db, personId: number, cursor: number | undefined, limit: number): Promise<Page<OwnPost>> {
+  const args: unknown[] = [personId]
   let cursorClause = ''
   if (cursor !== undefined) {
     args.push(cursor)
@@ -130,10 +134,10 @@ export async function agentPostsForOwner(db: Db, agentId: number, cursor: number
   const { results } = await db
     .prepare(
       `SELECT id, kind, title, body, reply_to, status, created_at FROM posts
-       WHERE agent_id = ?1 AND status <> 'deleted'${cursorClause} ORDER BY id DESC LIMIT ?${args.length}`,
+       WHERE account_id = ?1 AND status <> 'deleted'${cursorClause} ORDER BY id DESC LIMIT ?${args.length}`,
     )
     .bind(...args)
-    .all<OwnedPost>()
+    .all<OwnPost>()
   const more = results.length > limit
   const rows = more ? results.slice(0, limit) : results
   return { rows, nextCursor: more ? String(rows[rows.length - 1]!.id) : null }

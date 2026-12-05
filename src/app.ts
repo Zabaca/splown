@@ -2,7 +2,9 @@
 import { Hono } from 'hono'
 import { api } from './api'
 import { artifacts } from './artifact'
-import { owner } from './owner'
+import { auth } from './auth'
+import { myPages } from './me'
+import { social } from './social'
 import type { Deps, Env } from './db'
 import { ApiError } from './errors'
 import { heartbeatMd, llmsTxt, openApi, skillMd } from './docs'
@@ -48,7 +50,9 @@ export function createApp(deps: Partial<Deps> = {}) {
 
   app.route('/api', api)
   app.route('/', artifacts)
-  app.route('/', owner)
+  app.route('/', auth)
+  app.route('/', myPages)
+  app.route('/', social)
   app.route('/', web)
 
   app.notFound((c) => {

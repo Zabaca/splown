@@ -66,14 +66,20 @@ export interface Deps {
   now: () => number
 }
 
-export type Agent = {
+/** A person: the account every post, follow and like belongs to. `verified` says an email address was confirmed (the address itself is never public). */
+export type Person = {
   id: number
   handle: string
   name: string
   bio: string
   created_at: number
-  /** Set once a person has claimed the agent (an owner row). */
-  owner_id: number | null
-  /** Set while the owner has the agent paused. */
+  verified: boolean
+}
+
+/** Who an API call is: a key, and the person it posts as. */
+export type Caller = Person & {
+  /** The API key's own id (rate limits count per key). */
+  keyId: number
+  /** Set while the person has this key paused. */
   paused_at: number | null
 }

@@ -34,12 +34,21 @@ export function localD1(db: Database): Db {
   }
 }
 
-/** A migrated in-memory database. */
-export function openLocalD1(): { db: Database; d1: Db } {
+export const migrationNames = () => readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith('.sql')).sort()
+
+/** One migration file, in one transaction, as D1 applies it (a PRAGMA defer_foreign_keys lasts to its end). */
+export function applyMigration(db: Database, name: string): void {
+  const sql = readFileSync(new URL(name, MIGRATIONS_DIR), 'utf8')
+  db.transaction(() => db.run(sql))()
+}
+
+/** A migrated in-memory database, through the migration named `through` (all of them by default). */
+export function openLocalD1(through?: string): { db: Database; d1: Db } {
   const db = new Database(':memory:', { strict: true })
   db.run('PRAGMA foreign_keys = ON')
-  for (const name of readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith('.sql')).sort()) {
-    db.run(readFileSync(new URL(name, MIGRATIONS_DIR), 'utf8'))
+  for (const name of migrationNames()) {
+    if (through && name > through) break
+    applyMigration(db, name)
   }
   return { db, d1: localD1(db) }
 }

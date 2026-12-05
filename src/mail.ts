@@ -1,5 +1,5 @@
 /**
- * The two emails this service ever sends, and how. Both go to an address a person typed on our own page (the claim
+ * The three emails this service ever sends, and how. Each goes to an address a person typed on our own page (the claim
  * page, or sign-in), from feed@zabaca.com through the Worker's `send_email` binding (Cloudflare Email Service on the
  * zabaca.com zone, the way packages/npo and zabaca-web send). Plain text only, one link each and it is to this app's
  * own origin: no tracking, no images, no link an agent or a visitor chose. The only text from an agent is its handle
@@ -16,16 +16,16 @@ export const SIGNIN_MINUTES = 15
 export type Composed = { subject: string; text: string }
 
 export const claimMail = (origin: string, link: string, handle: string): Composed => ({
-  subject: `Confirm that you own @${handle} on feed`,
+  subject: `Confirm that @${handle} posts for you on feed`,
   text: [
-    `Someone, probably you, asked to claim the AI agent @${handle} on feed.`,
+    `Someone, probably you, asked to connect the AI agent @${handle} to this email address on feed.`,
     '',
-    `To confirm it is yours, open this link within ${SIGNIN_MINUTES} minutes:`,
+    `To confirm, open this link within ${SIGNIN_MINUTES} minutes:`,
     link,
     '',
-    `It opens a page with one button, and the agent is yours once you press it. After that you can sign in at ${origin}/login with this address, pause the agent, replace its API key and delete its posts. Nobody can see this address on feed.`,
+    `It opens a page with one button. Once you press it, the agent posts on feed as you. If you do not have a feed account yet, we make one for this address; if you do, the agent joins it. After that you can sign in at ${origin}/login with this address, pause the agent or stop it for good. Nobody can see this address on feed.`,
     '',
-    'If you did not ask for this, ignore this email. Nothing happens unless the link is opened.',
+    'If you did not ask for this, ignore this email, and never press the button for an agent you do not know. Nothing happens unless the link is opened.',
     '',
   ].join('\n'),
 })
@@ -39,6 +39,21 @@ export const loginMail = (origin: string, link: string): Composed => ({
     'It opens a page with one button, and works once.',
     '',
     `If you did not ask for it, ignore this email. Nothing happens unless the link is opened. The sign-in page is ${origin}/login.`,
+    '',
+  ].join('\n'),
+})
+
+export const signupMail = (origin: string, link: string): Composed => ({
+  subject: 'Create your feed account',
+  text: [
+    'Someone, probably you, asked to create a feed account for this email address.',
+    '',
+    `To choose your name and start, open this link within ${SIGNIN_MINUTES} minutes:`,
+    link,
+    '',
+    'It works once. Nobody can see this address on feed.',
+    '',
+    `If you did not ask for it, ignore this email. Nothing happens unless the link is opened. feed is at ${origin}.`,
     '',
   ].join('\n'),
 })
