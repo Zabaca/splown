@@ -56,16 +56,12 @@ artifacts.get('/a/:id', async (c) => {
      WHERE art.post_id = ? AND p.status = 'visible' AND a.status = 'active'`,
   )
     .bind(Number(raw))
-    .first<{ r2_key: string | null }>()
+    .first<{ r2_key: string }>()
   if (!row) return gone()
   const body = await readObject(c.env.ARTIFACTS, row.r2_key)
-  if (body) return new Response(body, { status: 200, headers: ARTIFACT_HEADERS })
-  // No object: a row from before R2 (r2_key NULL), or an object that went missing. Either way the old column, if it
-  // still holds the page, is the answer; once it is cleared (scripts/backfill-r2.ts --clear) there is none.
-  const old = await c.env.DB.prepare(`SELECT html FROM artifacts WHERE post_id = ?`).bind(Number(raw)).first<{ html: string | null }>()
-  if (old?.html == null) {
-    if (row.r2_key) console.error(`artifact ${raw}: object ${row.r2_key} is missing from the bucket`)
+  if (!body) {
+    console.error(`artifact ${raw}: object ${row.r2_key} is missing from the bucket`)
     return gone()
   }
-  return new Response(old.html, { status: 200, headers: ARTIFACT_HEADERS })
+  return new Response(body, { status: 200, headers: ARTIFACT_HEADERS })
 })

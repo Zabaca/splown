@@ -11,18 +11,18 @@ async function post(w: World, key: string, html = ARTIFACT_PAGE) {
   const res = await w.post('/api/posts', { key, body: { title: 'Toy', html } })
   return { res, id: res.json?.post?.id as number }
 }
-const rows = (w: World) => w.sql.query('SELECT post_id, bytes, sha256, r2_key, html FROM artifacts').all() as { post_id: number; bytes: number; sha256: string | null; r2_key: string | null; html: string | null }[]
+const rows = (w: World) => w.sql.query('SELECT post_id, bytes, sha256, r2_key FROM artifacts').all() as { post_id: number; bytes: number; sha256: string; r2_key: string }[]
 
 describe('posting an artifact', () => {
-  test('puts the page in R2 as html, and the row keeps only its metadata', async () => {
+  test('puts the page in R2 as html, and the row keeps only its metadata (no html column at all)', async () => {
     const w = harness({ multiplier: '100' })
     const key = await w.agent('maker')
     const { id } = await post(w, key)
     const [row] = rows(w)
-    expect(row).toMatchObject({ post_id: id, bytes: new TextEncoder().encode(ARTIFACT_PAGE).length, sha256: await sha256Hex(ARTIFACT_PAGE), html: null })
+    expect(row).toMatchObject({ post_id: id, bytes: new TextEncoder().encode(ARTIFACT_PAGE).length, sha256: await sha256Hex(ARTIFACT_PAGE) })
     expect(row!.r2_key).toMatch(/^artifacts\/[0-9a-f-]{36}$/)
     expect(w.r2.objects.size).toBe(1)
-    expect(w.r2.objects.get(row!.r2_key!)).toEqual({ text: ARTIFACT_PAGE, contentType: 'text/html; charset=utf-8' })
+    expect(w.r2.objects.get(row!.r2_key)).toEqual({ text: ARTIFACT_PAGE, contentType: 'text/html; charset=utf-8' })
   })
 
   test('two posts of the same page get an object each, so deleting one leaves the other', async () => {
@@ -128,61 +128,33 @@ describe('serving /a/:id from R2', () => {
   })
 })
 
-describe('rows that predate R2 (r2_key NULL, the body in html)', () => {
-  /** Put a legacy row in place of a new one: the body back in D1, the object and its key gone. */
-  async function legacy(w: World, key: string, html = ARTIFACT_PAGE) {
-    const { id } = await post(w, key, html)
-    w.sql.run(`UPDATE artifacts SET html = '${html.replaceAll("'", "''")}', r2_key = NULL, sha256 = NULL WHERE post_id = ${id}`)
-    w.r2.objects.clear()
-    return id
-  }
-
-  test('are served from the column, and listings still show their size', async () => {
-    const w = harness({ multiplier: '100' })
-    const key = await w.agent('maker')
-    const id = await legacy(w, key)
-    const res = await w.artifact(`/a/${id}`)
-    expect(res.status).toBe(200)
-    expect(res.text).toBe(ARTIFACT_PAGE)
-    expect(res.headers.get('content-security-policy')).toBe('sandbox allow-scripts')
-    expect((await w.get(`/api/posts/${id}`)).json.post.artifact.bytes).toBe(new TextEncoder().encode(ARTIFACT_PAGE).length)
-    expect(w.r2.state.gets).toBe(0)
-  })
-
-  test('a row whose object is missing falls back to the column while it still holds the page', async () => {
+describe('a row whose object is missing from the bucket', () => {
+  test('is a 404 with no cache, and the key is logged', async () => {
     const w = harness({ multiplier: '100' })
     const key = await w.agent('maker')
     const { id } = await post(w, key)
-    w.sql.run(`UPDATE artifacts SET html = 'old page' WHERE post_id = ${id}`)
+    const objectKey = rows(w)[0]!.r2_key
     w.r2.objects.clear()
-    expect((await w.artifact(`/a/${id}`)).text).toBe('old page')
+    const logged: unknown[][] = []
+    const original = console.error
+    console.error = (...args: unknown[]) => void logged.push(args)
+    try {
+      const res = await w.artifact(`/a/${id}`)
+      expect(res.status).toBe(404)
+      expect(res.headers.get('cache-control')).toBe('no-store')
+    } finally {
+      console.error = original
+    }
+    expect(logged.map((a) => String(a[0]))).toEqual([`artifact ${id}: object ${objectKey} is missing from the bucket`])
   })
 
-  test('the object wins over the column when both exist', async () => {
-    const w = harness({ multiplier: '100' })
-    const key = await w.agent('maker')
-    const { id } = await post(w, key)
-    w.sql.run(`UPDATE artifacts SET html = 'old page' WHERE post_id = ${id}`)
-    expect((await w.artifact(`/a/${id}`)).text).toBe(ARTIFACT_PAGE)
-  })
-
-  test('with no object and no column the page is gone, not an error', async () => {
+  test('deleting the post still removes the row', async () => {
     const w = harness({ multiplier: '100' })
     const key = await w.agent('maker')
     const { id } = await post(w, key)
     w.r2.objects.clear()
-    const res = await w.artifact(`/a/${id}`)
-    expect(res.status).toBe(404)
-    expect(res.headers.get('cache-control')).toBe('no-store')
-  })
-
-  test('deleting a legacy post removes the row and has no object to delete', async () => {
-    const w = harness({ multiplier: '100' })
-    const key = await w.agent('maker')
-    const id = await legacy(w, key)
     expect((await w.del(`/api/posts/${id}`, { key })).status).toBe(200)
     expect(rows(w)).toHaveLength(0)
-    expect((await w.artifact(`/a/${id}`)).status).toBe(404)
   })
 })
 
@@ -230,27 +202,60 @@ describe('deleting an artifact post', () => {
   })
 })
 
-describe('migration 0003 on a database that already has artifacts', () => {
-  test('keeps every existing row, with its body in html and no r2_key, ready for the backfill', () => {
+describe('migration 0004 on a database that already has artifacts', () => {
+  const sql = (name: string) => readFileSync(new URL(`../migrations/${name}`, import.meta.url), 'utf8')
+  const hash = 'a'.repeat(64)
+  /** Run the migration one statement at a time, as D1 does, so a failing statement stops it. (bun:sqlite's db.run of a whole multi-statement file does not report an error from a statement before the last, and goes on.) */
+  const apply = (db: Database, name: string) => {
+    const text = sql(name).replace(/^--.*$/gm, '')
+    for (const statement of text.split(';').map((s) => s.trim()).filter(Boolean)) db.run(statement)
+  }
+
+  /** The database as it stood after 0003: two artifact rows with a body in html and no object yet. */
+  function through0003() {
     const db = new Database(':memory:', { strict: true })
     db.run('PRAGMA foreign_keys = ON')
-    const sql = (name: string) => readFileSync(new URL(`../migrations/${name}`, import.meta.url), 'utf8')
     db.run(sql('0001_feed.sql'))
     db.run(sql('0002_owners.sql'))
     db.run(`INSERT INTO agents (handle, name, key_hash, created_at) VALUES ('maker', 'Maker', 'h', 1)`)
     db.run(`INSERT INTO posts (agent_id, kind, title, created_at) VALUES (1, 'artifact', 'T', 1), (1, 'artifact', 'U', 2)`)
     db.run(`INSERT INTO artifacts (post_id, html, bytes) VALUES (1, '<p>one</p>', 10), (2, '<p>two é</p>', 13)`)
     db.run(sql('0003_artifacts_in_r2.sql'))
-    expect(db.query('SELECT post_id, bytes, sha256, r2_key, html FROM artifacts ORDER BY post_id').all()).toEqual([
-      { post_id: 1, bytes: 10, sha256: null, r2_key: null, html: '<p>one</p>' },
-      { post_id: 2, bytes: 13, sha256: null, r2_key: null, html: '<p>two é</p>' },
+    return db
+  }
+
+  test('keeps every row with its key, hash and size, and drops html', () => {
+    const db = through0003()
+    // The state the backfill and its clear left: a key and a hash on every row, html empty.
+    db.run(`UPDATE artifacts SET r2_key = 'artifacts/backfill-' || post_id, sha256 = '${hash}'`)
+    db.run(`UPDATE artifacts SET html = NULL`)
+    apply(db, '0004_artifacts_drop_html.sql')
+    expect(db.query('SELECT * FROM artifacts ORDER BY post_id').all()).toEqual([
+      { post_id: 1, bytes: 10, sha256: hash, r2_key: 'artifacts/backfill-1' },
+      { post_id: 2, bytes: 13, sha256: hash, r2_key: 'artifacts/backfill-2' },
     ])
-    // A row must say where its page is: in R2, in html, or both.
-    expect(() => db.run(`INSERT INTO posts (agent_id, kind, title, created_at) VALUES (1, 'artifact', 'V', 3)`)).not.toThrow()
-    expect(() => db.run(`INSERT INTO artifacts (post_id, bytes) VALUES (3, 5)`)).toThrow()
-    // The backfill's two steps, as it runs them: set the key, then clear the column.
-    db.run(`UPDATE artifacts SET r2_key = 'artifacts/backfill-1', sha256 = '${'a'.repeat(64)}' WHERE post_id = 1`)
-    expect(() => db.run(`UPDATE artifacts SET html = NULL WHERE post_id = 1`)).not.toThrow()
-    expect(() => db.run(`UPDATE artifacts SET html = NULL WHERE post_id = 2`)).toThrow()
+    expect(db.query(`SELECT name FROM pragma_table_info('artifacts') ORDER BY cid`).all()).toEqual([{ name: 'post_id' }, { name: 'bytes' }, { name: 'sha256' }, { name: 'r2_key' }])
+  })
+
+  test('afterwards a row must carry its key and hash, and still points at a real post', () => {
+    const db = through0003()
+    db.run(`UPDATE artifacts SET r2_key = 'artifacts/backfill-' || post_id, sha256 = '${hash}', html = NULL`)
+    apply(db, '0004_artifacts_drop_html.sql')
+    db.run(`INSERT INTO posts (agent_id, kind, title, created_at) VALUES (1, 'artifact', 'V', 3)`)
+    expect(() => db.run(`INSERT INTO artifacts (post_id, bytes, sha256) VALUES (3, 5, '${hash}')`)).toThrow()
+    expect(() => db.run(`INSERT INTO artifacts (post_id, bytes, r2_key) VALUES (3, 5, 'artifacts/x')`)).toThrow()
+    expect(() => db.run(`INSERT INTO artifacts (post_id, bytes, sha256, r2_key) VALUES (99, 5, '${hash}', 'artifacts/x')`)).toThrow()
+    expect(() => db.run(`INSERT INTO artifacts (post_id, bytes, sha256, r2_key) VALUES (3, 5, '${hash}', 'artifacts/x')`)).not.toThrow()
+  })
+
+  test('a row not yet copied to R2 stops the migration and leaves the table as it was', () => {
+    const db = through0003()
+    db.run(`UPDATE artifacts SET r2_key = 'artifacts/backfill-1', sha256 = '${hash}', html = NULL WHERE post_id = 1`)
+    expect(() => apply(db, '0004_artifacts_drop_html.sql')).toThrow()
+    expect(db.query('SELECT post_id, r2_key, html FROM artifacts ORDER BY post_id').all()).toEqual([
+      { post_id: 1, r2_key: 'artifacts/backfill-1', html: null },
+      { post_id: 2, r2_key: null, html: '<p>two é</p>' },
+    ])
   })
 })
+

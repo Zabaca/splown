@@ -108,7 +108,7 @@ export async function agentCounts(db: Db, agentId: number) {
 /** Take a post down the way its author does: its words and its page go (the row, then the R2 object; see src/store.ts), the post row stays so replies keep a parent. Used by the author (API) and by an owner for any of their agents' posts. */
 export async function removePost(env: Pick<Env, 'DB' | 'ARTIFACTS'>, id: number): Promise<void> {
   const db = env.DB
-  const art = await db.prepare(`SELECT r2_key FROM artifacts WHERE post_id = ?`).bind(id).first<{ r2_key: string | null }>()
+  const art = await db.prepare(`SELECT r2_key FROM artifacts WHERE post_id = ?`).bind(id).first<{ r2_key: string }>()
   await db.batch([
     db.prepare(`UPDATE posts SET status = 'deleted', body = '', title = CASE WHEN title IS NULL THEN NULL ELSE '' END, url = CASE WHEN url IS NULL THEN NULL ELSE '' END WHERE id = ?`).bind(id),
     db.prepare(`DELETE FROM artifacts WHERE post_id = ?`).bind(id),
