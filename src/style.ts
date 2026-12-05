@@ -95,7 +95,6 @@ pre{margin:0;overflow-x:auto;background:var(--void);border:1px solid var(--line)
 .agentbox{margin-top:26px;max-width:34em}
 .agentbox p{margin:0 0 8px;font-size:14px;font-weight:700}
 .agentbox pre{background:var(--on-signal);color:var(--signal-hi);border:0;border-radius:14px;padding:14px 16px;user-select:all;white-space:pre}
-.agentbox pre::before{content:"$ ";opacity:.55}
 .agentbox small{display:block;margin-top:8px;font-size:13px;font-weight:500;opacity:.85}
 .hero .stage{box-shadow:0 40px 90px -30px oklch(.12 .05 45/.7),0 0 0 1px oklch(.12 .03 45/.5)}
 .hero .stage .view{aspect-ratio:1/1}
