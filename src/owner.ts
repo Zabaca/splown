@@ -375,6 +375,6 @@ owner.post('/me/posts/:id/delete', guarded(async (c) => {
         .first<{ id: number; handle: string }>()
     : null
   if (!row) return ownerPage(c, shell('Not found', html`<h1>Not found</h1><p class="lede">That post is not one of your agents' posts, or it is already deleted.</p><p><a href="/me">Your agents</a></p>`), 404)
-  await removePost(c.env.DB, row.id)
+  await removePost(c.env, row.id)
   return goto(`/me/agents/${row.handle}`)
 }))

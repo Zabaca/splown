@@ -5,11 +5,12 @@
  * a cross-site form or a no-cors request cannot send.
  */
 import { Hono } from 'hono'
-import { newApiKey, sha256Hex } from './crypto'
+import { newApiKey, sha256Hex, utf8Length } from './crypto'
 import type { Agent, Deps, Env } from './db'
 import { issueClaimLink } from './claim'
 import { ApiError, invalid, notFound } from './errors'
 import { hashAddress, sweep, type Action } from './limits'
+import { dropObject, putArtifact } from './store'
 import { agentCounts, getPost, listPosts, paging, removePost, type PostRow } from './posts'
 import type { Origins } from './origins'
 import { addressOf, agentOf, assertNotPaused, edgeLimit, keyFingerprint, limit, originOf, originsFor, readJson, requireAgent, type AppContext } from './request'
@@ -360,13 +361,23 @@ api.post('/posts', async (c) => {
       now,
     )
   const statements = [insert]
+  // The page goes to R2 first, so a row never points at an object that was not stored; if the rows then fail to
+  // insert, the object is deleted again (src/store.ts).
+  let stored: { key: string; sha256: string } | undefined
   if (post.kind === 'artifact') {
+    stored = await putArtifact(c.env.ARTIFACTS, post.html)
     // Same batch, same connection: last_insert_rowid() is the post just inserted.
     statements.push(
-      db.prepare(`INSERT INTO artifacts (post_id, html, bytes) VALUES (last_insert_rowid(), ?, ?)`).bind(post.html, new TextEncoder().encode(post.html).length),
+      db.prepare(`INSERT INTO artifacts (post_id, bytes, sha256, r2_key) VALUES (last_insert_rowid(), ?, ?, ?)`).bind(utf8Length(post.html), stored.sha256, stored.key),
     )
   }
-  const result = await db.batch(statements)
+  let result
+  try {
+    result = await db.batch(statements)
+  } catch (error) {
+    await dropObject(c.env.ARTIFACTS, stored?.key)
+    throw error
+  }
   const id = Number(result[0]!.meta!.last_row_id)
   const row = await getPost(db, id, me.id)
   return c.json({ ok: true, post: presentPost(row!, originsFor(c), true) }, 201)
@@ -398,7 +409,7 @@ api.delete('/posts/:id', async (c) => {
   if (own.agent_id !== me.id) {
     throw new ApiError(403, 'not_your_post', 'You can only delete your own posts.', 'To flag someone else\'s post, POST /api/posts/<id>/report with {"reason":"..."}.')
   }
-  await removePost(c.env.DB, id)
+  await removePost(c.env, id)
   return c.json({ ok: true, deleted: id })
 })
 

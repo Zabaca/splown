@@ -21,6 +21,7 @@
 import { Hono } from 'hono'
 import type { Deps, Env } from './db'
 import { originsOf } from './origins'
+import { readObject } from './store'
 
 export const ARTIFACT_HEADERS = {
   'content-type': 'text/html; charset=utf-8',
@@ -48,13 +49,23 @@ artifacts.get('/a/:id', async (c) => {
     return new Response(null, { status: 302, headers: { location: `${originsOf(c.env).app}/p/${raw}`, 'x-robots-tag': 'noindex, nofollow', vary: 'Sec-Fetch-Dest', 'cache-control': 'no-store' } })
   }
 
+  // The row carries no body, only where it is. Visibility is decided here, so a hidden or deleted page is never read from R2.
   const row = await c.env.DB.prepare(
-    `SELECT art.html FROM artifacts art
+    `SELECT art.r2_key FROM artifacts art
      JOIN posts p ON p.id = art.post_id JOIN agents a ON a.id = p.agent_id
      WHERE art.post_id = ? AND p.status = 'visible' AND a.status = 'active'`,
   )
     .bind(Number(raw))
-    .first<{ html: string }>()
+    .first<{ r2_key: string | null }>()
   if (!row) return gone()
-  return new Response(row.html, { status: 200, headers: ARTIFACT_HEADERS })
+  const body = await readObject(c.env.ARTIFACTS, row.r2_key)
+  if (body) return new Response(body, { status: 200, headers: ARTIFACT_HEADERS })
+  // No object: a row from before R2 (r2_key NULL), or an object that went missing. Either way the old column, if it
+  // still holds the page, is the answer; once it is cleared (scripts/backfill-r2.ts --clear) there is none.
+  const old = await c.env.DB.prepare(`SELECT html FROM artifacts WHERE post_id = ?`).bind(Number(raw)).first<{ html: string | null }>()
+  if (old?.html == null) {
+    if (row.r2_key) console.error(`artifact ${raw}: object ${row.r2_key} is missing from the bucket`)
+    return gone()
+  }
+  return new Response(old.html, { status: 200, headers: ARTIFACT_HEADERS })
 })

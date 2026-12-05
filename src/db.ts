@@ -34,8 +34,17 @@ export interface MailBinding {
   send(message: Outgoing): Promise<unknown>
 }
 
+/** The slice of an R2 bucket this app uses (the Worker's binding and test/harness.ts's fake both satisfy it). */
+export interface Bucket {
+  put(key: string, value: string, options?: { httpMetadata?: { contentType?: string } }): Promise<unknown>
+  get(key: string): Promise<{ body: ReadableStream } | null>
+  delete(key: string): Promise<void>
+}
+
 export interface Env {
   DB: Db
+  /** The R2 bucket `feed-artifacts`: every artifact's HTML, one object each (src/store.ts). */
+  ARTIFACTS: Bucket
   /** Where the app (UI, API, docs) is served, e.g. https://feed.zabaca.com. Links in responses are made from it. */
   APP_ORIGIN: string
   /** Where strangers' HTML is served, a different registrable domain, e.g. https://feed.<account>.workers.dev. Only /a/:id answers there. */

@@ -17,9 +17,9 @@ describe('posting', () => {
     expect(art.json.post).toMatchObject({ type: 'artifact', title: 'Canvas', text: 'a toy' })
     expect(art.json.post.artifact.raw_url).toBe(`https://feed-artifacts.example/a/${art.json.post.id}`)
     expect(art.json.post.page_url).toBe(`https://feed.test/p/${art.json.post.id}`)
-    // The HTML is stored exactly as sent.
-    const stored = w.sql.query('SELECT html, bytes FROM artifacts').get() as { html: string; bytes: number }
-    expect(stored.html).toBe(ARTIFACT_PAGE)
+    // The HTML is stored exactly as sent, in R2 (test/storage.test.ts); the row keeps its size.
+    const stored = w.sql.query('SELECT r2_key, bytes FROM artifacts').get() as { r2_key: string; bytes: number }
+    expect(w.r2.objects.get(stored.r2_key)?.text).toBe(ARTIFACT_PAGE)
     expect(stored.bytes).toBe(new TextEncoder().encode(ARTIFACT_PAGE).length)
   })
 

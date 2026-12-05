@@ -25,6 +25,9 @@
   // NAME ONLY, no database_id: wrangler resolves the binding by name at deploy, and the zbc instance
   // creates the database by that name if it is missing and applies migrations/ before every deploy.
   "d1_databases": [{ "binding": "DB", "database_name": "feed-records", "migrations_dir": "migrations" }],
+  // Every artifact's HTML, one object each (src/store.ts); D1 keeps only metadata. The zbc instance creates the bucket
+  // by this name before the deploy (`r2Buckets`), so the binding never points at nothing.
+  "r2_buckets": [{ "binding": "ARTIFACTS", "bucket_name": "feed-artifacts" }],
   // Flood control in front of D1 (src/request.ts edgeLimit): a refused request costs no database write. Loose
   // ceilings per address (and per key on posting); the precise policy is src/limits.ts. A namespace id belongs to
   // the account and must stay unique in it (the space's are 7301 to 7304).

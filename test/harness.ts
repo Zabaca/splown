@@ -3,7 +3,7 @@
 // (except where the storage itself is the claim: a key is stored hashed, an artifact is stored unchanged).
 import type { Database } from 'bun:sqlite'
 import { createApp } from '../src/app'
-import type { EdgeLimiter, Env, Outgoing } from '../src/db'
+import type { Bucket, EdgeLimiter, Env, Outgoing } from '../src/db'
 import { openLocalD1 } from './local-d1'
 
 export const T0 = Date.parse('2026-12-05T12:00:00Z')
@@ -42,6 +42,29 @@ export function fakeLimiter(allow: number): EdgeLimiter & { calls: string[] } {
   }
 }
 
+/** A stand-in for the R2 bucket: objects in a map, each with the content type it was put with. `failPut` and `failDelete` make the next calls throw, as R2 can. */
+export function fakeBucket() {
+  const objects = new Map<string, { text: string; contentType?: string }>()
+  const state = { failPut: false, failDelete: false, puts: 0, gets: 0 }
+  const bucket: Bucket = {
+    async put(key, value, options) {
+      state.puts++
+      if (state.failPut) throw new Error('R2 put refused')
+      objects.set(key, { text: value, contentType: options?.httpMetadata?.contentType })
+    },
+    async get(key) {
+      state.gets++
+      const found = objects.get(key)
+      return found ? { body: new Response(found.text).body! } : null
+    },
+    async delete(key) {
+      if (state.failDelete) throw new Error('R2 delete refused')
+      objects.delete(key)
+    },
+  }
+  return { bucket, objects, state }
+}
+
 /** The headers a browser sends with a form post from one of our own pages. */
 export const OWN_FORM = { origin: ORIGIN, 'sec-fetch-site': 'same-origin' }
 
@@ -65,7 +88,8 @@ export function harness(opts: { multiplier?: string; edge?: Pick<Env, 'RL_REGIST
   /** How many statements have been prepared, and how many had been when work was last handed to waitUntil. */
   const counted = { statements: 0, atDefer: -1 }
   const db: Env['DB'] = { prepare: (sql) => (counted.statements++, local.d1.prepare(sql)), batch: (stmts) => local.d1.batch(stmts) }
-  const env: Env = { DB: db, APP_ORIGIN: ORIGIN, ARTIFACT_ORIGIN, RATE_LIMIT_MULTIPLIER: opts.multiplier, EMAIL: binding, ...opts.edge }
+  const r2 = fakeBucket()
+  const env: Env = { DB: db, ARTIFACTS: r2.bucket, APP_ORIGIN: ORIGIN, ARTIFACT_ORIGIN, RATE_LIMIT_MULTIPLIER: opts.multiplier, EMAIL: binding, ...opts.edge }
   const app = createApp({ now: () => clock })
   /** With `background`, requests get an execution context whose waitUntil work waits for `flush()`, as in the Worker; without, there is none and such work runs before the reply. */
   const pending: Promise<unknown>[] = []
@@ -124,6 +148,8 @@ export function harness(opts: { multiplier?: string; edge?: Pick<Env, 'RL_REGIST
     /** GET on the artifact host, where strangers' HTML is served. */
     artifact: (path: string, c: Call = {}) => call('GET', path, { ...c, onArtifactHost: true }),
     sql: local.db as Database,
+    /** The fake R2 bucket: its objects by key, and switches to make it fail. */
+    r2,
     /** Move the clock forward. */
     advance: (ms: number) => void (clock += ms),
     /** Register an agent from a fresh address (so the per-address registration limit is not what a test is about) and return its key. */
