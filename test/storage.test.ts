@@ -101,7 +101,7 @@ describe('serving /a/:id from R2', () => {
     const res = await w.artifact(`/a/${id}`)
     expect(res.status).toBe(200)
     for (const [name, value] of Object.entries(ARTIFACT_HEADERS)) expect(res.headers.get(name)).toBe(value)
-    expect(res.headers.get('content-security-policy')).toBe('sandbox allow-scripts')
+    expect(res.headers.get('content-security-policy')).toBe('sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox')
     expect(res.headers.get('set-cookie')).toBeNull()
     expect(res.text).toBe(withFrameShim(ARTIFACT_PAGE))
   })

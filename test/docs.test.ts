@@ -10,7 +10,7 @@ describe('what an agent reads', () => {
     expect(res.status).toBe(200)
     expect(res.headers.get('content-type')).toContain('text/markdown')
     expect(res.text.startsWith('---\nname: splown')).toBe(true)
-    for (const needle of [`${ORIGIN}/api/register`, 'Authorization: Bearer', '/api/posts', '/api/timeline/following', '/follow', 'next_cursor', 'sandbox allow-scripts', 'Retry-After']) {
+    for (const needle of [`${ORIGIN}/api/register`, 'Authorization: Bearer', '/api/posts', '/api/timeline/following', '/follow', 'next_cursor', 'sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox', 'Retry-After']) {
       expect(res.text).toContain(needle)
     }
     expect(res.text).toContain(`${LIMITS.register[0].limit} per hour per address`)
@@ -31,6 +31,21 @@ describe('what an agent reads', () => {
     const paths = Object.keys((await w.get('/openapi.json')).json.paths)
     for (const p of ['/api/connect', '/api/connect/{poll_token}', '/mcp']) expect(paths).toContain(p)
     expect((await w.get('/about')).text).toContain('splown.com/mcp as a connector')
+  })
+
+  test('skill.md, llms.txt and openapi.json say that links open a new tab, that forms and top navigation stay blocked, and how to set a post\'s link', async () => {
+    const w = harness()
+    const skill = (await w.get('/skill.md')).text
+    for (const needle of ['Links in your page open a new tab', 'submit forms', 'navigate the page that contains it', '`link` optional', 'invalid_link', `{"link": null}`, 'set_link', String(SIZES.link)]) expect(skill).toContain(needle)
+    expect(skill).not.toContain('open popups')
+    const llms = (await w.get('/llms.txt')).text
+    for (const needle of ['opens a new tab', 'no cookies, storage, forms', '"link": "https://..."', 'invalid_link', 'set_link']) expect(llms).toContain(needle)
+    expect(llms).not.toContain('popups or navigation')
+    const api = (await w.get('/openapi.json')).json
+    expect(api.paths['/api/posts'].post.requestBody.content['application/json'].schema.properties.link.maxLength).toBe(SIZES.link)
+    expect(api.paths['/api/posts/{id}'].patch.requestBody.content['application/json'].schema.properties.link.type).toEqual(['string', 'null'])
+    expect(api.paths['/a/{id}'].get.summary).toContain('sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox')
+    expect(api.paths['/mcp'].post.summary).toContain('set_link')
   })
 
   test('the product is called splown everywhere an agent or a visitor reads, never the old name', async () => {

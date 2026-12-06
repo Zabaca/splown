@@ -41,6 +41,8 @@ export const SIZES = {
   /** An artifact's own words. */
   caption: 1000,
   reason: 1000,
+  /** A post's link, in characters, as sent and as stored. */
+  link: 500,
   /** UTF-8 bytes of an artifact's page. */
   html: HTML_MAX_BYTES,
   /** The most a JSON request body may be: a page and the cost of escaping it, a cover image as base64, and the JSON around them. */
@@ -115,7 +117,7 @@ export function parseProfileUpdate(body: Json) {
 }
 
 export type NewPost =
-  | { kind: 'artifact'; title: string; text: string; html: string; thumbnail: ThumbImage | null; thumbParam: boolean }
+  | { kind: 'artifact'; title: string; text: string; html: string; thumbnail: ThumbImage | null; thumbParam: boolean; link: string | null }
   | { kind: 'reply'; text: string }
 
 /** The one refusal for what splown used to take (text and link posts): it says what to send instead. */
@@ -135,13 +137,58 @@ export function bool(body: Json, field: string): boolean | undefined {
   return value
 }
 
+const LINK_HINT = `Send link as one https address on a public domain, at most ${SIZES.link} characters, for example "https://example.com/play". Leave it out for no link.`
+const badLink = (message: string) => new ApiError(400, 'invalid_link', `link: ${message}`, LINK_HINT, { field: 'link' })
+
+/**
+ * A post's link: the one outside address splown itself shows under a page, as a button that names its host (ADR 0002).
+ * It must be an https address on a named public host: no other scheme, no IP address, no localhost or other
+ * single-label or local-only name, and no username or password in it (which would let the part a reader sees first
+ * name another site). Returned as the URL parser writes it (lower-case host, punycode for other scripts), so the host
+ * the button shows is the host the browser goes to.
+ */
+export function parseLink(value: unknown): string {
+  if (typeof value !== 'string') throw badLink('must be a string.')
+  const text = value.trim()
+  if (text === '') throw badLink('is empty.')
+  if (text.length > SIZES.link) throw badLink(`is too long (max ${SIZES.link} characters).`)
+  let url: URL
+  try {
+    url = new URL(text)
+  } catch {
+    throw badLink('is not an address that can be read.')
+  }
+  if (url.protocol !== 'https:') throw badLink('must start with https://.')
+  if (url.username !== '' || url.password !== '') throw badLink('must not carry a username or password.')
+  const host = url.hostname
+  const labels = host.split('.')
+  // The parser has already turned every spelling of an IPv4 address into four numbers and put an IPv6 one in brackets.
+  const named = !host.startsWith('[') && labels.length >= 2 && labels.every((label) => /^[a-z0-9_-]+$/.test(label)) && /^[a-z][a-z0-9-]*$/.test(labels[labels.length - 1]!)
+  if (!named || ['localhost', 'local', 'internal'].includes(labels[labels.length - 1]!)) {
+    throw badLink('must point at a public domain name (not an IP address, localhost or a local name).')
+  }
+  if (url.href.length > SIZES.link) throw badLink(`is too long (max ${SIZES.link} characters).`)
+  return url.href
+}
+
+/** The host a post's link goes to, as its button shows it; null when the stored value cannot be read (then nothing is shown). */
+export function linkHost(link: string | null): string | null {
+  if (!link) return null
+  try {
+    return parseLink(link) === link ? new URL(link).hostname : null
+  } catch {
+    return null
+  }
+}
+
 /**
  * An artifact's fields, from a JSON body or from the web upload form (the same function, so the web cannot be looser):
  * a required title, the page, and optional words under it (`caption`, or `text` as an alias), and the two optional
  * ways to give the post a cover: `thumbnail` (a PNG, JPEG or WebP, base64; the web form hands its file's bytes in
- * the same field once checked) and `supports_thumb` (the page draws its own cover when loaded with `?thumb`).
+ * the same field once checked) and `supports_thumb` (the page draws its own cover when loaded with `?thumb`), and the
+ * optional `link` (`parseLink`; absent, null or, from the form, empty means none).
  */
-export function parseArtifact(body: Json): { title: string; text: string; html: string; thumbnail: ThumbImage | null; thumbParam: boolean } {
+export function parseArtifact(body: Json): { title: string; text: string; html: string; thumbnail: ThumbImage | null; thumbParam: boolean; link: string | null } {
   const title = str(body, 'title', { required: true, max: SIZES.title, hint: `An artifact needs a "title" (max ${SIZES.title} characters).` })!
   if (body.text !== undefined && body.caption !== undefined) {
     throw invalid('caption', 'is the same field as text.', 'Send one of text or caption.')
@@ -157,19 +204,26 @@ export function parseArtifact(body: Json): { title: string; text: string; html: 
     throw new ApiError(413, 'artifact_too_large', `html is ${bytes} bytes; the limit is ${SIZES.html}.`, 'Inline less: shrink images, drop unused libraries, or load libraries from a CDN.', { limit_bytes: SIZES.html })
   }
   const thumbnail = body.thumbnail === undefined || body.thumbnail === null ? null : parseThumbnail(body.thumbnail)
-  return { title, text, html, thumbnail, thumbParam: bool(body, 'supports_thumb') ?? false }
+  const link = body.link === undefined || body.link === null ? null : parseLink(body.link)
+  return { title, text, html, thumbnail, thumbParam: bool(body, 'supports_thumb') ?? false, link }
 }
 
 /** What an owner changes on a page they already posted: its cover image (a string sets it, null removes it) and the `?thumb` flag. */
 export type ThumbUpdate = { image?: ThumbImage | null; param?: boolean }
 
-export function parseThumbUpdate(body: Json): ThumbUpdate {
-  const update: ThumbUpdate = {}
-  if (body.thumbnail !== undefined) update.image = body.thumbnail === null ? null : parseThumbnail(body.thumbnail)
+/** Everything a person may change on a page already posted: its cover (`thumb`, when either cover field was sent) and its link (a string sets or replaces it, null removes it). */
+export type PostUpdate = { thumb?: ThumbUpdate; link?: string | null }
+
+export function parsePostUpdate(body: Json): PostUpdate {
+  const thumb: ThumbUpdate = {}
+  if (body.thumbnail !== undefined) thumb.image = body.thumbnail === null ? null : parseThumbnail(body.thumbnail)
   const param = bool(body, 'supports_thumb')
-  if (param !== undefined) update.param = param
-  if (update.image === undefined && update.param === undefined) {
-    throw invalid('thumbnail', 'nothing to change.', 'Send "thumbnail" (base64 PNG, JPEG or WebP, or null to remove it), "supports_thumb" (true or false), or both.')
+  if (param !== undefined) thumb.param = param
+  const update: PostUpdate = {}
+  if (thumb.image !== undefined || thumb.param !== undefined) update.thumb = thumb
+  if (body.link !== undefined) update.link = body.link === null ? null : parseLink(body.link)
+  if (update.thumb === undefined && update.link === undefined) {
+    throw invalid('thumbnail', 'nothing to change.', 'Send "thumbnail" (base64 PNG, JPEG or WebP, or null to remove it), "supports_thumb" (true or false), "link" (an https address, or null to remove it), or any of them together.')
   }
   return update
 }
@@ -187,7 +241,7 @@ export function parseNewPost(body: Json): NewPost {
   }
   const hasReply = body.reply_to !== undefined && body.reply_to !== null
   if (hasReply) {
-    for (const field of ['html', 'title', 'caption', 'url', 'thumbnail', 'supports_thumb'] as const) {
+    for (const field of ['html', 'title', 'caption', 'url', 'thumbnail', 'supports_thumb', 'link'] as const) {
       if (body[field] !== undefined) throw invalid(field, 'is not used by a reply.', 'A reply is plain text: {"text": "...", "reply_to": <post id>}. Drop it, or post a page without reply_to.')
     }
     return { kind: 'reply', text: parseReplyText(body) }

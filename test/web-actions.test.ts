@@ -64,11 +64,11 @@ describe('posting a page from the web', () => {
     // It is served from the artifact host under the same sandbox as every other page, and shows in the feed.
     const raw = await w.artifact(`/a/${id}`)
     expect(raw.status).toBe(200)
-    expect(raw.headers.get('content-security-policy')).toBe('sandbox allow-scripts')
+    expect(raw.headers.get('content-security-policy')).toBe('sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox')
     expect(raw.text).toBe(withFrameShim(ARTIFACT_PAGE))
     expect((await w.get('/')).text).toContain('My canvas')
     const page = await w.get(`/p/${id}`)
-    expect(page.text).toContain('sandbox="allow-scripts"')
+    expect(page.text).toContain('sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"')
     expect(page.text).not.toContain('allow-same-origin')
   })
 

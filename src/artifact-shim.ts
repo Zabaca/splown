@@ -13,8 +13,25 @@
  * - `focus()` on HTML and SVG elements always passes `preventScroll: true`. A caller that asked for `preventScroll:
  *   false` gets the same in-frame scroll as above after the focus.
  *
- * It is plain script text, so it needs no change to the artifact policy: `Content-Security-Policy: sandbox allow-scripts`
- * has no script-src, and an inline script runs under it exactly as the author's own inline scripts do. It never throws.
+ * Since 2026-12-06 it also makes a page's ordinary links open a new tab (ADR 0002). The frame cannot navigate the tab
+ * it sits in, and a plain `<a href="https://...">` would load the destination inside the frame, where most sites refuse
+ * to be shown, so the link would look dead.
+ *
+ * - One `click` listener on the window, in the capture phase, so it runs before the page's own handlers and still
+ *   leaves them their say: it only sets attributes on the link, and the browser follows the link afterwards unless the
+ *   page called `preventDefault`. It is a listener and not a `<base target="_blank">` because a base target would send
+ *   `#anchor` links to a new tab too, and because it does not depend on the page's own `<base>`.
+ * - It acts on an `<a>` or `<area>` (HTML or SVG, through shadow roots) whose address is http or https and is not this
+ *   same document: a link to the page's own address (a `#anchor`, or its own path with another query) stays in the
+ *   frame. A `download` link, and every other scheme (javascript:, mailto:, blob:, data:), is left alone.
+ * - A link with no target, or with `_self`, `_parent` or `_top` (all of which the frame cannot use), gets
+ *   `target="_blank"`; a named target is kept. Every link it acts on gets `noopener` and `noreferrer` added to `rel`.
+ *   This is a convenience for authors, not a defence: a page can call `window.open` itself. What keeps the new tab
+ *   from reaching the tab it came from is the app pages' Cross-Origin-Opener-Policy (src/layout.ts).
+ *
+ * It is plain script text, so it needs no change to the artifact policy: the policy (`sandbox ...`, ARTIFACT_SANDBOX in
+ * src/artifact.ts) has no script-src, and an inline script runs under it exactly as the author's own inline scripts do.
+ * It never throws.
  */
 const SHIM = `(function(){try{
 var D=Object.defineProperty,E=Element.prototype;
@@ -53,7 +70,25 @@ D(E,'scrollIntoViewIfNeeded',{value:function(c){go(this,{block:c===false?'neares
   if(again)go(this,{block:'nearest',inline:'nearest'});
   return res},writable:true,configurable:true});
 });
-}catch(e){}})();`
+}catch(e){}
+try{addEventListener('click',function(e){try{
+ var p=e.composedPath?e.composedPath():[e.target],a=null,i,n,h,u,t,r;
+ for(i=0;i<p.length&&!a;i++){n=p[i];if(n&&n.nodeType===1&&(n.localName==='a'||n.localName==='area')&&(n.hasAttribute('href')||n.hasAttribute('xlink:href')))a=n}
+ if(!a||a.hasAttribute('download'))return;
+ h=a.getAttribute('href');if(h===null)h=a.getAttribute('xlink:href');
+ u=new URL(h,document.baseURI);
+ if(u.protocol!=='http:'&&u.protocol!=='https:')return;
+ if(u.host===location.host&&u.pathname===location.pathname)return;
+ t=(a.getAttribute('target')||'').toLowerCase();
+ if(t===''||t==='_self'||t==='_parent'||t==='_top')a.setAttribute('target','_blank');
+ r=(a.getAttribute('rel')||'').split(/\\s+/).filter(Boolean);
+ ['noopener','noreferrer'].forEach(function(k){if(r.indexOf(k)<0)r.push(k)});
+ a.setAttribute('rel',r.join(' '));
+}catch(x){}},true)}catch(e){}
+})();`
+
+/** The script's own text, for a test that runs it against a stand-in document. */
+export const FRAME_SHIM_SCRIPT = SHIM
 
 /** The tag as it goes into the page. */
 export const FRAME_SHIM_TAG = `<script>${SHIM}</script>`

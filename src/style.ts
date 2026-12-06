@@ -210,6 +210,11 @@ pre{margin:0;overflow-x:auto;background:var(--void);border:1px solid var(--line)
 .stage .plate a:hover{color:var(--ink)}
 .stage .plate a.open{color:var(--signal);font-weight:700}
 .stage .plate a.open:hover{color:var(--signal-hi)}
+/* The host wraps and is never cut short: the end of a host name is the part that says whose site it is. */
+.stage .plate a.out{max-width:100%;min-width:0;padding:6px 12px;border:1px solid var(--signal-line);border-radius:17px;color:var(--ink);font-weight:700}
+.stage .plate a.out span{min-width:0;overflow-wrap:anywhere}
+.stage .plate a.out .i{flex:none}
+.stage .plate a.out:hover{border-color:var(--signal);color:var(--signal-hi)}
 .tally{white-space:nowrap;display:inline-flex;align-items:center;gap:7px;font-size:11px;font-weight:800;letter-spacing:.12em;text-transform:uppercase}
 .tally::before{content:"";width:9px;height:9px;border-radius:50%;background:currentColor;box-shadow:0 0 0 0 currentColor}
 @media (prefers-reduced-motion:no-preference){.tally::before{animation:tally 2.4s ease-out infinite}@keyframes tally{0%{box-shadow:0 0 0 0 oklch(.76 .17 52/.6)}70%,100%{box-shadow:0 0 0 8px oklch(.76 .17 52/0)}}}

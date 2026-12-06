@@ -19,7 +19,7 @@ import type { ThumbUpdate } from './validate'
 export async function insertArtifact(
   env: Pick<Env, 'DB' | 'ARTIFACTS'>,
   personId: number,
-  page: { title: string; text: string; html: string; thumbnail?: ThumbImage | null; thumbParam?: boolean },
+  page: { title: string; text: string; html: string; thumbnail?: ThumbImage | null; thumbParam?: boolean; link?: string | null },
   now: number,
 ): Promise<number> {
   const db = env.DB
@@ -28,7 +28,7 @@ export async function insertArtifact(
   try {
     if (page.thumbnail) thumbKey = await putThumb(env.ARTIFACTS, page.thumbnail)
     const result = await db.batch([
-      db.prepare(`INSERT INTO posts (account_id, kind, title, body, reply_to, created_at) VALUES (?, 'artifact', ?, ?, NULL, ?)`).bind(personId, page.title, page.text, now),
+      db.prepare(`INSERT INTO posts (account_id, kind, title, body, link, reply_to, created_at) VALUES (?, 'artifact', ?, ?, ?, NULL, ?)`).bind(personId, page.title, page.text, page.link ?? null, now),
       // Same batch, same connection: last_insert_rowid() is the post just inserted.
       db
         .prepare(`INSERT INTO artifacts (post_id, bytes, sha256, r2_key, thumb_key, thumb_type, thumb_param) VALUES (last_insert_rowid(), ?, ?, ?, ?, ?, ?)`)
@@ -71,6 +71,12 @@ export async function updateThumb(env: Pick<Env, 'DB' | 'ARTIFACTS'>, postId: nu
   }
   if (change.image !== undefined) await dropObject(env.ARTIFACTS, current.thumb_key)
   return true
+}
+
+/** Set, replace or (null) remove a page's link. The value has been through `parseLink`. A row that is not a page changes nothing and returns false. */
+export async function updateLink(db: Db, postId: number, link: string | null): Promise<boolean> {
+  const res = await db.batch([db.prepare(`UPDATE posts SET link = ? WHERE id = ? AND kind = 'artifact' AND status <> 'deleted'`).bind(link, postId)])
+  return (res[0]?.meta?.changes ?? 0) > 0
 }
 
 /** A reply: plain text under a visible post. */

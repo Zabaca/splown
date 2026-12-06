@@ -6,7 +6,7 @@
  */
 import { Hono } from 'hono'
 import { createAgentAccount, HandleTaken, handleTaken, issueClaimLink, personByHandle, updateProfile } from './account'
-import { followPerson, insertArtifact, insertReply, likePost, unfollowPerson, unlikePost, updateThumb, visibleOr404 } from './actions'
+import { followPerson, insertArtifact, insertReply, likePost, unfollowPerson, unlikePost, updateLink, updateThumb, visibleOr404 } from './actions'
 import type { Caller, Db, Deps, Env, Person } from './db'
 import { connectApi } from './connect'
 import { ApiError, invalid, notFound } from './errors'
@@ -16,7 +16,7 @@ import type { Origins } from './origins'
 import { getPost, listPosts, paging, personCounts, removePost, TOP_LEVEL, type PostRow } from './posts'
 import { addressOf, assertNotPaused, callerOf, edgeLimit, keyActor, keyFingerprint, limit, originOf, originsFor, readJson, requireCaller, type AppContext } from './request'
 import { thumbUrl } from './thumb'
-import { parseNewPost, parseProfileUpdate, parseReason, parseRegistration, parseReplyTo, parseThumbUpdate, SIZES } from './validate'
+import { parseNewPost, parseProfileUpdate, parseReason, parseRegistration, parseReplyTo, parsePostUpdate, SIZES } from './validate'
 
 export const api = new Hono<{ Bindings: Env; Variables: { deps: Deps } }>()
 
@@ -36,6 +36,7 @@ export function presentPost(row: PostRow, origins: Origins, viewer?: boolean) {
   if (row.title) post.title = row.title
   if (row.body) post[reply ? 'text' : 'caption'] = row.body
   if (reply) post.reply_to = row.reply_to
+  if (row.link) post.link = row.link
   if (row.kind === 'artifact') {
     const cover = thumbUrl(origins.artifact, row)
     post.artifact = { raw_url: `${origins.artifact}/a/${row.id}`, bytes: row.bytes, supports_thumb: row.thumb_param === 1, ...(cover ? { thumbnail_url: cover } : {}) }
@@ -371,24 +372,27 @@ api.get('/posts/:id', async (c) => {
 })
 
 /**
- * Change the cover of a page of your own: send `thumbnail` (a PNG, JPEG or WebP as base64, which adds or replaces the
- * image; null removes it) and/or `supports_thumb` (true or false). Everything else about a post stays as it was.
+ * Change a page of your own: its cover (`thumbnail`, a PNG, JPEG or WebP as base64, which adds or replaces the image;
+ * null removes it; and/or `supports_thumb`, true or false) and its link (`link`, an https address; null removes it).
+ * The page, title and caption stay as they were.
  */
 api.patch('/posts/:id', async (c) => {
   const me = await writer(c)
   await limit(c, keyActor(me), ['write'])
   const id = postId(c.req.param('id'))
-  const update = parseThumbUpdate(await readJson(c, SIZES.thumbBody))
-  const own = await c.env.DB.prepare(`SELECT id, account_id FROM posts WHERE id = ? AND status <> 'deleted'`).bind(id).first<{ id: number; account_id: number }>()
+  const update = parsePostUpdate(await readJson(c, SIZES.thumbBody))
+  const own = await c.env.DB.prepare(`SELECT id, account_id, kind FROM posts WHERE id = ? AND status <> 'deleted'`).bind(id).first<{ id: number; account_id: number; kind: string }>()
   if (!own) throw notFound(`Post ${id}`)
   if (own.account_id !== me.id) {
     throw new ApiError(403, 'not_your_post', 'You can only change posts of the person you post as.', 'Post your own page instead: POST /api/posts.')
   }
-  if (!(await updateThumb(c.env, id, update))) {
-    throw new ApiError(400, 'not_a_page', 'That post is not a page, so it has no cover.', 'Only a page (an artifact) can have a cover image or a ?thumb flag.')
-  }
+  const notAPage = () => new ApiError(400, 'not_a_page', 'That post is not a page, so it has no cover and no link.', 'Only a page (an artifact) can have a cover image, a ?thumb flag or a link.')
+  // Checked before anything is written, so a reply never gets half of a change.
+  if (own.kind !== 'artifact') throw notAPage()
+  if (update.thumb && !(await updateThumb(c.env, id, update.thumb))) throw notAPage()
+  if (update.link !== undefined && !(await updateLink(c.env.DB, id, update.link))) throw notAPage()
   const row = await getPost(c.env.DB, id, me.id)
-  // A post an operator hid is not shown to anyone (getPost finds none), but its person may still change its cover.
+  // A post an operator hid is not shown to anyone (getPost finds none), but its person may still change its cover or link.
   return c.json({ ok: true, post: row ? presentPost(row, originsFor(c), true) : null })
 })
 

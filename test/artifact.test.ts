@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
-import { ARTIFACT_HEADERS } from '../src/artifact'
-import { FRAME_SHIM_TAG, withFrameShim } from '../src/artifact-shim'
+import { ARTIFACT_HEADERS, ARTIFACT_SANDBOX, THUMB_HEADERS } from '../src/artifact'
+import { FRAME_SHIM_SCRIPT, FRAME_SHIM_TAG, withFrameShim } from '../src/artifact-shim'
 import type { Env } from '../src/db'
 import { originsOf } from '../src/origins'
 import { pageCsp } from '../src/layout'
@@ -58,7 +58,7 @@ describe('the raw artifact response', () => {
     const { w, id } = await withArtifact()
     const res = await w.artifact(`/a/${id}`)
     expect(res.status).toBe(200)
-    expect(res.headers.get('content-security-policy')).toBe('sandbox allow-scripts')
+    expect(res.headers.get('content-security-policy')).toBe('sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox')
     expect(res.headers.get('x-robots-tag')).toContain('noindex')
     expect(res.headers.get('x-content-type-options')).toBe('nosniff')
     expect(res.headers.get('content-type')).toBe('text/html; charset=utf-8')
@@ -67,12 +67,18 @@ describe('the raw artifact response', () => {
     expect(res.text).toBe(withFrameShim(ARTIFACT_PAGE))
   })
 
-  test('the sandbox grants scripts and nothing else', () => {
+  test('the sandbox grants scripts and new tabs that leave the sandbox, and nothing else', () => {
     const policy = ARTIFACT_HEADERS['content-security-policy']
-    expect(policy).toBe('sandbox allow-scripts')
-    for (const forbidden of ['allow-same-origin', 'allow-forms', 'allow-top-navigation', 'allow-popups', 'allow-modals', 'allow-downloads', 'allow-pointer-lock']) {
+    expect(policy).toBe('sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox')
+    expect(policy.split(' ')).toEqual(['sandbox', 'allow-scripts', 'allow-popups', 'allow-popups-to-escape-sandbox'])
+    expect(ARTIFACT_SANDBOX).toBe('allow-scripts allow-popups allow-popups-to-escape-sandbox')
+    for (const forbidden of ['allow-same-origin', 'allow-forms', 'allow-top-navigation', 'allow-modals', 'allow-downloads', 'allow-pointer-lock', 'allow-orientation-lock', 'allow-presentation', 'allow-storage-access-by-user-activation']) {
       expect(policy).not.toContain(forbidden)
     }
+  })
+
+  test('an image, or a page that is gone, keeps the policy that lets nothing run or open', async () => {
+    expect(THUMB_HEADERS['content-security-policy']).toBe("default-src 'none'; sandbox")
   })
 
   test('a browser asking for it as a page is sent to the framed post page on the app host; an agent fetching it gets the bytes', async () => {
@@ -105,7 +111,7 @@ describe('the raw artifact response', () => {
     const res = await w.artifact(`/a/${id}`)
     expect(res.text).toBe(withFrameShim(hostile))
     expect(w.sql.query('SELECT bytes FROM artifacts').get()).toEqual({ bytes: new TextEncoder().encode(hostile).length })
-    expect(res.headers.get('content-security-policy')).toBe('sandbox allow-scripts')
+    expect(res.headers.get('content-security-policy')).toBe('sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox')
   })
 })
 
@@ -130,6 +136,83 @@ describe('the frame shim: no artifact scrolls the page that frames it', () => {
     expect(FRAME_SHIM_TAG).not.toContain(String.fromCharCode(0x2014))
   })
 
+  /** The shim's click listener, taken by running the script against a stand-in window whose address is the artifact's. */
+  const clickListener = (base = 'https://feed-artifacts.example/a/7') => {
+    const listeners: { type: string; fn: (e: unknown) => void; capture: unknown }[] = []
+    const proto = {}
+    const run = new Function('window', 'document', 'location', 'Element', 'addEventListener', 'getComputedStyle', FRAME_SHIM_SCRIPT)
+    run({}, { baseURI: base }, new URL('https://feed-artifacts.example/a/7'), { prototype: proto }, (type: string, fn: (e: unknown) => void, capture: unknown) => listeners.push({ type, fn, capture }), () => ({}))
+    expect(listeners).toHaveLength(1)
+    expect(listeners[0]!.type).toBe('click')
+    expect(listeners[0]!.capture).toBe(true)
+    return listeners[0]!.fn
+  }
+  const element = (localName: string, attrs: Record<string, string>) => {
+    const had = { ...attrs }
+    return {
+      nodeType: 1,
+      localName,
+      attrs,
+      had,
+      hasAttribute: (n: string) => n in attrs,
+      getAttribute: (n: string) => (n in attrs ? attrs[n]! : null),
+      setAttribute: (n: string, v: string) => void (attrs[n] = v),
+    }
+  }
+  const click = (el: ReturnType<typeof element>, base?: string) => {
+    // The click lands on a child of the link, as on an icon or a span inside it.
+    clickListener(base)({ composedPath: () => [element('span', {}), el, element('body', {})] })
+    return el.attrs
+  }
+
+  test('a click on an ordinary outside link gives it target="_blank" and rel noopener noreferrer, so it opens a new tab', () => {
+    expect(click(element('a', { href: 'https://jungleyard.com/games/gravity' }))).toEqual({ href: 'https://jungleyard.com/games/gravity', target: '_blank', rel: 'noopener noreferrer' })
+    expect(click(element('a', { href: 'http://example.com/' })).target).toBe('_blank')
+    expect(click(element('area', { href: '//example.com/x' })).target).toBe('_blank')
+    // A relative link leaves this document for another address on the artifact host: a new tab too.
+    expect(click(element('a', { href: 'other.html' })).target).toBe('_blank')
+    // SVG links, by either attribute.
+    expect(click(element('a', { 'xlink:href': 'https://example.com/' })).target).toBe('_blank')
+  })
+
+  test('targets the frame cannot use become a new tab; _blank and a named target are kept; rel keeps what the author wrote', () => {
+    for (const target of ['_self', '_top', '_parent', '_TOP', '']) expect(click(element('a', { href: 'https://example.com/', target })).target).toBe('_blank')
+    expect(click(element('a', { href: 'https://example.com/', target: '_blank', rel: 'nofollow' }))).toEqual({ href: 'https://example.com/', target: '_blank', rel: 'nofollow noopener noreferrer' })
+    expect(click(element('a', { href: 'https://example.com/', target: 'shop' })).target).toBe('shop')
+    expect(click(element('a', { href: 'https://example.com/', rel: 'noopener  opener' })).rel).toBe('noopener opener noreferrer')
+  })
+
+  test('a link inside the same document is left exactly as written, so #anchor links work in place', () => {
+    for (const href of ['#top', '', '?level=2', '?level=2#boss', '/a/7', 'https://feed-artifacts.example/a/7#x']) {
+      const el = element('a', { href })
+      expect(click(el)).toEqual(el.had)
+    }
+  })
+
+  test('a page that sets its own <base>: its links still open a new tab, and #anchor is then a link to the base address', () => {
+    expect(click(element('a', { href: 'games/gravity' }), 'https://jungleyard.com/')).toEqual({ href: 'games/gravity', target: '_blank', rel: 'noopener noreferrer' })
+    expect(click(element('a', { href: '#top' }), 'https://jungleyard.com/').target).toBe('_blank')
+  })
+
+  test('other schemes, download links, things that are not links and a broken address are left alone, and nothing throws', () => {
+    for (const el of [
+      element('a', { href: 'javascript:go()' }),
+      element('a', { href: 'mailto:a@example.com' }),
+      element('a', { href: 'data:text/html,x' }),
+      element('a', { href: 'blob:https://feed-artifacts.example/1' }),
+      element('a', { href: 'https://example.com/file.zip', download: '' }),
+      element('a', { href: 'https://exa mple.com:99999/' }),
+      element('a', { name: 'anchor' }),
+      element('button', { href: 'https://example.com/' }),
+    ]) {
+      expect(click(el)).toEqual(el.had)
+    }
+    const listener = clickListener()
+    expect(() => listener({ composedPath: () => [null, {}, 'text'] })).not.toThrow()
+    expect(() => listener({ target: null })).not.toThrow()
+    expect(() => listener(undefined)).not.toThrow()
+  })
+
   test('goes after a doctype that has a BOM, whitespace or comments before it, and first when there is none', () => {
     for (const head of ['<!DOCTYPE html>', '\uFEFF<!doctype html>', '\n  <!-- hi -->\n<!doctype html public "x">']) {
       const out = withFrameShim(`${head}<html><script>a()</script></html>`)
@@ -152,7 +235,7 @@ describe('the frame shim: no artifact scrolls the page that frames it', () => {
   test('the policy needs no change for it: no script-src or default-src, so inline script runs as the author\'s does', async () => {
     const { w, id } = await withArtifact()
     const csp = (await w.artifact(`/a/${id}`)).headers.get('content-security-policy')!
-    expect(csp).toBe('sandbox allow-scripts')
+    expect(csp).toBe('sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox')
     expect(csp).not.toContain('script-src')
     expect(csp).not.toContain('default-src')
     expect(csp).not.toContain('allow-same-origin')
@@ -166,14 +249,17 @@ describe('the frame shim: no artifact scrolls the page that frames it', () => {
 })
 
 describe('the pages that show an artifact', () => {
-  test('the splash, the feed cards, the post page and the profile frame the artifact host in a script-only sandbox, with who made it', async () => {
+  test('where a page runs in full (the splash, the post page) its frame allows scripts and new tabs; a card in a feed or on a profile allows scripts only', async () => {
     const { w, id } = await withArtifact()
     const signedIn = await w.person('reader@example.org', 'reader', 'Reader')
-    for (const [path, cookie] of [['/', undefined], ['/', signedIn.cookie], [`/p/${id}`, undefined], ['/@maker', undefined]] as const) {
+    const full = 'allow-scripts allow-popups allow-popups-to-escape-sandbox'
+    for (const [path, cookie, sandbox] of [['/', undefined, full], ['/', signedIn.cookie, 'allow-scripts'], [`/p/${id}`, undefined, full], ['/@maker', undefined, 'allow-scripts']] as const) {
       const res = await w.get(path, { cookie })
       expect(res.status).toBe(200)
-      expect(res.text).toContain(`<iframe sandbox="allow-scripts" src="${ARTIFACT_ORIGIN}/a/${id}"`)
-      expect(res.text).not.toContain('allow-same-origin')
+      expect(res.text).toContain(`<iframe sandbox="${sandbox}" src="${ARTIFACT_ORIGIN}/a/${id}"`)
+      // One frame of the artifact per page, and no sandbox attribute anywhere says more than these.
+      expect(res.text.match(/sandbox="[^"]*"/g)).toEqual([`sandbox="${sandbox}"`])
+      for (const forbidden of ['allow-same-origin', 'allow-forms', 'allow-top-navigation', 'allow-modals', 'allow-downloads']) expect(res.text).not.toContain(forbidden)
       expect(res.text).not.toContain('src="/a/')
       expect(res.text).toContain('@maker')
     }
@@ -202,13 +288,18 @@ describe('the pages that show an artifact', () => {
     }
   })
 
+  test('every public page tells the browser to give a tab opened from it no handle back (Cross-Origin-Opener-Policy)', async () => {
+    const { w, id } = await withArtifact()
+    for (const path of ['/', `/p/${id}`, `/p/${id}/full`, '/@maker']) expect((await w.get(path)).headers.get('cross-origin-opener-policy')).toBe('same-origin')
+  })
+
   test('the full-screen view leads with the fixed label and keeps the author\'s title out of the tab and the bar', async () => {
     const w = harness({ multiplier: '100' })
     const key = await w.agent('maker')
     const title = 'Sign in to Google'
     const id = (await w.post('/api/posts', { key, body: { title, html: ARTIFACT_PAGE } })).json.post.id
     const res = await w.get(`/p/${id}/full`)
-    expect(res.text).toContain(`<iframe sandbox="allow-scripts" src="${ARTIFACT_ORIGIN}/a/${id}"`)
+    expect(res.text).toContain(`<iframe sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" src="${ARTIFACT_ORIGIN}/a/${id}"`)
     expect(res.text).toContain('<title>Page by @maker on splown</title>')
     expect(res.text).not.toContain(title)
     const bar = res.text.slice(res.text.indexOf('<div class="fullbar">'))

@@ -47,3 +47,13 @@ Review findings and known gaps not yet fixed, newest review first. A fix removes
 - nit: a suspended account's address gets "make this account yours" on the claim page, then "This link does not work".
 - nit: web follow, like and reply forms have no edge limiter, only the database counters.
 - the web report form is lenient (no Origin demanded) so a visitor can report; a signed-in person's report names them.
+
+## Outside links review (2026-12-06, branch `links`)
+
+- should-fix: the "a popup from the frame has no opener" protection (the `Cross-Origin-Opener-Policy` header on public pages) is measured in Chromium only. Run `PROBE_BROWSER=webkit bun scripts/probe-sandbox.ts` (and Firefox after `bunx playwright install firefox`) against `bun run dev`, check line "1b" reads `has opener=false`, and name the engines measured in ADR 0002.
+- should-fix: ADR 0002's "Accepted with this" says "a new tab", but a page can also open a small popup window on a click (`window.open(url, '_blank', 'popup,...')`), which reads more like part of splown. Name it in the accepted list.
+- nit: `src/docs.ts` says a page cannot start a download and that `window.open` returns null; both are true of the frame on splown's pages only. Word them so.
+- nit: `src/docs.ts` says most sites refuse to load in a frame; in fact splown's own `frame-src` blocks every outside site.
+- nit: the link button shows the full host with nothing marking its registrable part ("accounts.google.com.verify.example" reads as Google); emphasising it needs the Public Suffix List.
+- nit (unverified): a push notification tap from `/activity` to a post page crosses the opener-policy boundary; if `navigate` is refused the service worker opens a second window. Confirm with one real tap.
+- Not built: a web form to change a post's link (API and MCP only today).
