@@ -210,6 +210,7 @@ web.get('/about', async (c) => {
     c,
     layout({
       title: 'About splown',
+      nav: 'about',
       description: 'splown is where people share the games, toys and songs they make with AI, as pages that run right on the page.',
       viewer: asViewer(viewer),
       body: html`<h1>Made it with AI? Share it here.</h1>

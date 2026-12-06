@@ -83,6 +83,31 @@ describe('the head of every page', () => {
     }
   })
 
+  test('every page has the menu button before the logo and one rail (the drawer), which marks the page it is on', async () => {
+    const w = harness({ multiplier: '10' })
+    const person = await w.person('ada@example.org', 'ada', 'Ada')
+    for (const [path, cookie, current] of [['/', 'splown_welcomed=1', 'Home'], ['/following', person.cookie, 'Following'], ['/activity', person.cookie, 'Activity'], ['/about', undefined, 'About splown'], ['/login', undefined, ''], ['/me', person.cookie, ''], ['/nope', undefined, '']] as const) {
+      const text = (await w.get(path, { cookie })).text
+      expect(text, path).toMatch(/<a class="menubtn" href="#menu" aria-controls="menu" aria-label="Menu">.*<\/a><a class="brand" href="\/">/)
+      expect(text.split('<aside class="rail" id="menu">').length, path).toBe(2)
+      expect(text.split('aria-label="Browse"').length, path).toBe(2)
+      const marked = [...text.matchAll(/<a href="[^"]*" aria-current="page"><svg[^>]*>.*?<\/svg><span>([^<]*)<\/span>/g)].map((m) => m[1])
+      expect(marked, path).toEqual(current ? [current] : [])
+    }
+    // Signed out the rail has no Activity or You; signed in it has both.
+    expect((await w.get('/login')).text).not.toContain('<span>Activity</span>')
+    expect((await w.get('/me', { cookie: person.cookie })).text).toContain('<span>You</span>')
+  })
+
+  test('the drawer opens and closes with no script (a fragment), and the script adds the rest', async () => {
+    const w = harness()
+    const css = (await w.get('/about')).text
+    expect(css).toContain('.rail:target')
+    expect(css).toContain('href="#closed"')
+    const js = (await w.get('/app.js')).text
+    for (const part of ['aria-expanded', "event.key === 'Escape'", 'menu-open', "'#menu'"]) expect(js).toContain(part)
+  })
+
   test('the policy lets the page reach only its own manifest, worker and script', async () => {
     const csp = (await harness().get('/')).headers.get('content-security-policy')!
     for (const part of ["script-src 'self'", "worker-src 'self'", "manifest-src 'self'", "connect-src 'self'", "default-src 'none'"]) expect(csp).toContain(part)

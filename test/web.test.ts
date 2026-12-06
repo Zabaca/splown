@@ -73,7 +73,7 @@ describe('the splash: what a visitor with no session and no dismissal sees at /'
     expect(home.text).not.toContain('<section class="splash"')
     expect(home.text).toContain('class="vgrid"')
     expect(home.text).toContain(`<a href="/p/${id}">Toy</a>`)
-    expect(home.text).toContain('<aside class="rail">')
+    expect(home.text).toContain('<aside class="rail" id="menu">')
     expect(home.headers.get('set-cookie')).toBeNull()
   })
 
@@ -148,7 +148,7 @@ describe('the feed', () => {
     expect((await w.get('/@maker')).text).toContain('class="vgrid"')
     const person = await w.person('ada@example.org', 'ada', 'Ada')
     const following = await w.get('/following', { cookie: person.cookie })
-    expect(following.text).toContain('<aside class="rail">')
+    expect(following.text).toContain('<aside class="rail" id="menu">')
     expect(following.text).toContain('<a href="/following" aria-current="page">')
   })
 

@@ -194,7 +194,7 @@ self.addEventListener('pushsubscriptionchange', function (event) {
 
 // ---- The page script ------------------------------------------------------------------------------------------------
 
-export const APP_JS = String.raw`// splown's page script: registers the service worker, closes the first-visit splash in place, and runs the "Turn on notifications" button on /activity.
+export const APP_JS = String.raw`// splown's page script: registers the service worker, closes the first-visit splash in place, runs the menu drawer, and runs the "Turn on notifications" button on /activity.
 ;(function () {
   'use strict'
   if ('serviceWorker' in navigator) {
@@ -221,10 +221,82 @@ export const APP_JS = String.raw`// splown's page script: registers the service 
           document.title = doc.title
           document.documentElement.replaceChild(document.adoptNode(doc.body), document.body)
           window.scrollTo(0, 0)
+          initMenu()
         })
         .catch(function () { location.assign('/') })
     })
   }
+
+  // The menu drawer (src/layout.ts, rail()). With no script it opens as the #menu fragment (:target); here the same drawer is
+  // driven by a class on <html>, which also locks the page's scroll, and the button says whether it is open.
+  function initMenu() {
+    var menu = document.getElementById('menu')
+    var menuBtn = document.querySelector('.menubtn')
+    if (!menu || !menuBtn) return
+    var root = document.documentElement
+    var drawer = function () { return getComputedStyle(menu).position === 'fixed' }
+    var isOpen = function () { return root.classList.contains('menu-open') }
+    var openMenu = function () {
+      root.classList.add('menu-open')
+      menuBtn.setAttribute('aria-expanded', 'true')
+      menu.setAttribute('role', 'dialog')
+      menu.setAttribute('aria-modal', 'true')
+      menu.setAttribute('aria-label', 'Menu')
+      var first = menu.querySelector('.navclose')
+      if (first) first.focus()
+    }
+    var closeMenu = function (refocus) {
+      root.classList.remove('menu-open')
+      menuBtn.setAttribute('aria-expanded', 'false')
+      menu.removeAttribute('role')
+      menu.removeAttribute('aria-modal')
+      menu.removeAttribute('aria-label')
+      if (refocus) menuBtn.focus()
+    }
+    menuBtn.setAttribute('aria-expanded', 'false')
+    // Arrived on the no-script address (a bookmark, or the page loaded before the script did): take over from :target.
+    if (location.hash === '#menu') {
+      history.replaceState(null, '', location.pathname + location.search)
+      openMenu()
+    }
+    menuBtn.addEventListener('click', function (event) {
+      event.preventDefault()
+      if (isOpen()) closeMenu(true)
+      else openMenu()
+    })
+    menu.addEventListener('click', function (event) {
+      var target = event.target
+      if (target && target.closest && target.closest('.navclose, .railscrim')) {
+        event.preventDefault()
+        closeMenu(true)
+      }
+    })
+    document.addEventListener('keydown', function (event) {
+      if (!isOpen()) return
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        closeMenu(true)
+        return
+      }
+      if (event.key !== 'Tab') return
+      var links = menu.querySelectorAll('.railpanel a[href]')
+      var firstLink = links[0], lastLink = links[links.length - 1]
+      if (!menu.contains(document.activeElement)) {
+        event.preventDefault()
+        firstLink.focus()
+      } else if (event.shiftKey && document.activeElement === firstLink) {
+        event.preventDefault()
+        lastLink.focus()
+      } else if (!event.shiftKey && document.activeElement === lastLink) {
+        event.preventDefault()
+        firstLink.focus()
+      }
+    })
+    // A window resized to where the rail is a column (or restored from the back-forward cache) must not stay locked.
+    window.addEventListener('resize', function () { if (isOpen() && !drawer()) closeMenu(false) })
+    window.addEventListener('pageshow', function (event) { if (event.persisted && isOpen()) closeMenu(false) })
+  }
+  initMenu()
 
   var box = document.querySelector('[data-push]')
   if (!box) return

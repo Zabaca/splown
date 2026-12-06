@@ -217,19 +217,36 @@ pre{margin:0;overflow-x:auto;background:var(--void);border:1px solid var(--line)
 /* the grid: cards, a thumbnail and a line of who and when, as many across as the window holds */
 .shell{display:block}
 .feedmain{padding:20px var(--gutter) 72px}
-.rail{display:none}
+/* the rail: a drawer from the left by default (the menu button in the header opens it; #menu is the no-script way), the left column from 1200px on Home and Following */
+.lead{display:flex;align-items:center;gap:4px;min-width:0}
+.menubtn{display:inline-grid;place-items:center;flex:none;width:40px;height:40px;margin-left:-8px;border-radius:50%;color:var(--ink);text-decoration:none;font-size:24px;transition:background .15s}
+.menubtn:hover{background:var(--raise)}
+.rail{position:fixed;inset:0;z-index:30;visibility:hidden;transition:visibility 0s .25s}
+.rail:target,.menu-open .rail{visibility:visible;transition-delay:0s}
+.railscrim{position:absolute;inset:0;background:oklch(0 0 0/.62);opacity:0;transition:opacity .25s}
+.rail:target .railscrim,.menu-open .railscrim{opacity:1}
+.railpanel{position:absolute;top:0;bottom:0;left:0;width:min(280px,86vw);overflow-y:auto;overscroll-behavior:contain;background:var(--bg);border-right:1px solid var(--line);padding:0 12px 24px;transform:translateX(-100%);transition:transform .25s var(--ease)}
+.rail:target .railpanel,.menu-open .railpanel{transform:none}
+@media (prefers-reduced-motion:reduce){.rail,.railscrim,.railpanel{transition:none}}
+html:has(.rail:target),html.menu-open{overflow:hidden}
+.railhead{display:flex;align-items:center;gap:4px;height:60px;margin-left:-4px}
+.navclose{display:inline-grid;place-items:center;flex:none;width:40px;height:40px;border-radius:50%;color:var(--ink);font-size:22px;text-decoration:none}
+.navclose:hover{background:var(--raise)}
+.rail nav{display:grid;gap:2px}
+.rail nav a{display:flex;align-items:center;gap:20px;min-height:44px;padding:0 12px;border-radius:12px;color:var(--ink);text-decoration:none;font-size:14px;font-weight:600;transition:background .15s}
+.rail nav a svg{font-size:22px}
+.rail nav a:hover{background:var(--raise)}
+.rail nav a[aria-current]{background:var(--raise2)}
+.rail hr{border:0;border-top:1px solid var(--line);margin:10px 4px}
 @media (min-width:1200px){
 .shell{display:grid;grid-template-columns:224px minmax(0,1fr);align-items:start}
-.rail{display:block;position:sticky;top:60px;height:calc(100vh - 60px);overflow-y:auto;padding:14px 12px 24px var(--gutter)}
+.has-rail .rail{position:sticky;inset:auto;top:60px;z-index:auto;visibility:visible;height:calc(100vh - 60px);overflow-y:auto;padding:14px 12px 24px var(--gutter)}
+.has-rail .railscrim,.has-rail .railhead,.has-rail .menubtn{display:none}
+.has-rail .railpanel{position:static;width:auto;overflow:visible;background:none;border:0;padding:0;transform:none}
 .feedmain{padding-left:8px}
 .has-rail nav.main a.feedlink{display:none}
+html.menu-open:has(.has-rail),html:has(.has-rail .rail:target){overflow:visible}
 }
-.rail nav{display:grid;gap:2px}
-.rail a{display:flex;align-items:center;gap:20px;min-height:44px;padding:0 12px;border-radius:12px;color:var(--ink);text-decoration:none;font-size:14px;font-weight:600;transition:background .15s}
-.rail a svg{font-size:22px}
-.rail a:hover{background:var(--raise)}
-.rail a[aria-current]{background:var(--raise2)}
-.rail hr{border:0;border-top:1px solid var(--line);margin:10px 4px}
 .vgrid{display:grid;grid-template-columns:minmax(0,1fr);gap:40px 16px}
 @media (min-width:768px){.vgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (min-width:1100px){.vgrid{grid-template-columns:repeat(3,minmax(0,1fr))}}

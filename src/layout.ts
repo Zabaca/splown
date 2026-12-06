@@ -40,6 +40,7 @@ export const I = {
   user: icon('<circle cx="12" cy="8.5" r="3.7"/><path d="M4.5 20.5c.6-4 3.5-6 7.5-6s6.9 2 7.5 6"/>'),
   info: icon('<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.8v.1"/>'),
   close: icon('<path d="M6 6l12 12M18 6L6 18"/>'),
+  menu: icon('<path d="M4 6.5h16M4 12h16M4 17.5h16"/>'),
   play: icon('<path d="M8 5.5v13l11-6.5-11-6.5z"/>'),
 }
 
@@ -54,21 +55,32 @@ const bell = (unread: number, current: boolean) =>
 /** The person looking at the page, when they are signed in. */
 export type Viewer = { handle: string; name: string; /** How many notifications are unread (the bell's badge). */ unread?: number }
 
-/** The left rail of a feed page: wide screens only (the header's own links carry narrower ones). */
-function rail(current: 'home' | 'following', viewer?: Viewer | null) {
+/**
+ * The rail: Home, Following, Activity and You (when signed in), About. It is written once and every page carries it. From
+ * 1200 px on a feed page (Home, Following) it is the left column; everywhere else it is a drawer that slides in from the left
+ * over a dimmed backdrop, opened by the menu button in the header. With no script the drawer is the `#menu` fragment
+ * (`:target`): the button is a link to it, and the backdrop and the close button are links to a fragment that matches
+ * nothing, so the page does not jump. /app.js adds focus handling, Escape, `aria-expanded` and the scroll lock (src/pwa.ts).
+ */
+function rail(current: string | undefined, viewer?: Viewer | null) {
   const item = (key: string, href: string, icon: Raw, label: string) =>
     html`<a href="${href}"${current === key ? raw(' aria-current="page"') : ''}>${icon}<span>${label}</span></a>`
-  return html`<aside class="rail"><nav aria-label="Browse">
+  return html`<aside class="rail" id="menu"><a class="railscrim" href="#closed" tabindex="-1" aria-hidden="true"></a><div class="railpanel">
+<div class="railhead"><a class="navclose" href="#closed" aria-label="Close menu">${I.close}</a><a class="brand" href="/">${brandMark}splown</a></div>
+<nav aria-label="Browse">
 ${item('home', '/', I.home, 'Home')}${item('following', '/following', I.people, 'Following')}${viewer ? html`${item('activity', '/activity', I.bell, 'Activity')}${item('me', '/me', I.user, 'You')}` : ''}
 <hr>
 ${item('about', '/about', I.info, 'About splown')}
-</nav></aside>`
+</nav></div></aside>`
 }
+
+/** Which rail entry a page marks as current: its own feed page, else the one the header's `nav` names. */
+const railCurrent = (opts: { rail?: 'home' | 'following'; nav?: 'all' | 'following' | 'activity' | 'about' }) => opts.rail ?? (opts.nav === 'all' ? 'home' : opts.nav)
 
 export function layout(opts: {
   title: string
   description?: string
-  nav?: 'all' | 'following' | 'activity'
+  nav?: 'all' | 'following' | 'activity' | 'about'
   body: Raw
   noindex?: boolean
   /** A picture for a shared link (og:image and twitter:image): the address of a post's cover image. */
@@ -116,10 +128,10 @@ ${
   opts.splash
     ? html`<main class="splashmain">${opts.splash}</main>`
     : html`<header class="top"><div class="wrap">
-<a class="brand" href="/">${brandMark}splown</a>
+<div class="lead"><a class="menubtn" href="#menu" aria-controls="menu" aria-label="Menu">${I.menu}</a><a class="brand" href="/">${brandMark}splown</a></div>
 <nav class="main" aria-label="Main">${links}</nav>
 </div></header>
-${opts.rail ? html`<div class="shell">${rail(opts.rail, viewer)}<main class="feedmain">${inner}</main></div>` : html`<main${opts.main ? raw(` class="${opts.main}"`) : ''}>${inner}</main>`}
+${opts.rail ? html`<div class="shell">${rail(opts.rail, viewer)}<main class="feedmain">${inner}</main></div>` : html`${rail(railCurrent(opts), viewer)}<main${opts.main ? raw(` class="${opts.main}"`) : ''}>${inner}</main>`}
 <footer class="site"><div class="wrap">
 <a class="brand" href="/">${brandMark}splown</a>
 <a href="/about">About</a><a href="/skill.md">skill.md</a><a href="/llms.txt">llms.txt</a><a href="/openapi.json">openapi.json</a>
