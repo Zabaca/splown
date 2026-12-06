@@ -2,7 +2,7 @@
 // same order for agents. Through the Worker's HTTP surface, except where a stored row is the claim.
 import { describe, expect, test } from 'bun:test'
 import { harness, ORIGIN, type World } from './harness'
-import { FOLLOWED, TOP, windowSql } from '../src/home'
+import { FOLLOWED, markOf, startOf, TOP, windowSql } from '../src/home'
 import { applyMigration, openLocalD1 } from './local-d1'
 
 const WELCOMED = 'splown_welcomed=1'
@@ -11,6 +11,8 @@ const DAY = 24 * HOUR
 
 /** The post ids of a page's cards, in the order they are drawn. */
 const cards = (text: string) => [...text.matchAll(/<h3><a href="\/p\/(\d+)">/g)].map((m) => Number(m[1]))
+/** Where a Home page's "More pages" link leads, or null on the last screen. */
+const moreLink = (text: string) => text.match(/<a class="more" href="(\/\?at=[^"]+)" rel="next">/)?.[1] ?? null
 const visitorHome = async (w: World, query = '') => cards((await w.get(`/${query}`, { cookie: WELCOMED })).text)
 const count = (w: World, sql: string) => (w.sql.query(sql).get() as { n: number }).n
 const totals = (w: World) => Object.fromEntries((w.sql.query(`SELECT name, count FROM daily_totals ORDER BY name`).all() as Array<{ name: string; count: number }>).map((r) => [r.name, r.count]))
@@ -78,14 +80,14 @@ describe('Home is ranked, and Latest is beside it', () => {
     expect(cards((await w.get('/latest')).text).every((id) => busy.includes(id))).toBe(true)
   })
 
-  test('Home pages by position, ends by pointing to Latest, and an old /?cursor= link goes to Latest', async () => {
+  test('Home pages by a mark of what was sent, ends by pointing to Latest, and an old /?cursor= link goes to Latest', async () => {
     const w = harness({ multiplier: '1000' })
     const ids: number[] = []
     for (let i = 0; i < 14; i++) ids.push(await w.page(await w.agent(`maker${i}`), `Page ${i}`))
     const first = await w.get('/', { cookie: WELCOMED })
     expect(cards(first.text)).toHaveLength(12)
-    expect(first.text).toContain('<a class="more" href="/?at=12" rel="next">')
-    const second = await w.get('/?at=12', { cookie: WELCOMED })
+    expect(first.text).toContain(`<a class="more" href="/?at=${markOf(cards(first.text))}" rel="next">`)
+    const second = await w.get(moreLink(first.text)!, { cookie: WELCOMED })
     expect(cards(second.text)).toHaveLength(2)
     expect(second.text).toContain('href="/latest">Every page, newest first')
     expect(new Set([...cards(first.text), ...cards(second.text)]).size).toBe(14)
@@ -155,6 +157,132 @@ describe('Home for one person', () => {
     // lifted half a day, passes it.
     expect(await visitorHome(w)).toEqual([a1!, c, b, a2!])
     expect(cards((await w.get('/', { cookie: p.cookie })).text)).toEqual([c, b, a2!, a1!])
+  })
+})
+
+describe('paging through Home in one visit sends every page once', () => {
+  /** `n` pages, each by its own maker, an hour apart. */
+  async function wall(w: World, n: number): Promise<number[]> {
+    const ids: number[] = []
+    for (let i = 0; i < n; i++) {
+      ids.push(await w.page(await w.agent(`maker${i}`), `Page ${i}`))
+      w.advance(HOUR)
+    }
+    return ids
+  }
+  /** Every screen of Home from the top, following "More pages"; `between` runs after each screen. */
+  async function walk(w: World, cookie: string, between?: (screen: number[], n: number) => Promise<unknown>): Promise<number[][]> {
+    const screens: number[][] = []
+    for (let path: string | null = '/'; path !== null && screens.length < 30; ) {
+      const res = await w.get(path, { cookie })
+      expect(res.status).toBe(200)
+      screens.push(cards(res.text))
+      await between?.(screens.at(-1)!, screens.length)
+      path = moreLink(res.text)
+    }
+    return screens
+  }
+  const once = (screens: number[][], ids: number[]) => {
+    expect(screens.flat()).toHaveLength(ids.length)
+    expect([...screens.flat()].sort((a, b) => a - b)).toEqual(ids)
+  }
+
+  test('a signed-in person on their third view, where the first screen sinks as it is sent', async () => {
+    const w = harness({ multiplier: '1000' })
+    const ids = await wall(w, 30)
+    const me = await w.person('me@example.org', 'mia')
+    await w.get('/', { cookie: me.cookie })
+    await w.get('/', { cookie: me.cookie })
+    const screens = await walk(w, me.cookie)
+    expect(screens.map((s) => s.length)).toEqual([12, 12, 6])
+    once(screens, ids)
+    // The first screen did reach its third showing, which is what used to move it into the second.
+    expect(count(w, `SELECT COUNT(*) AS n FROM reading WHERE shown = 3`)).toBe(12)
+  })
+
+  test('the same when they open a card between screens', async () => {
+    const w = harness({ multiplier: '1000' })
+    const ids = await wall(w, 30)
+    const me = await w.person('me@example.org', 'mia')
+    await w.get('/', { cookie: me.cookie })
+    await w.get('/', { cookie: me.cookie })
+    const shownSoFar: number[] = []
+    const screens = await walk(w, me.cookie, async (screen, n) => {
+      shownSoFar.push(...screen)
+      // One card of the screen just sent, and on the first screen one page not sent yet (reached some other way).
+      await w.get(`/p/${screen[3]}`, { cookie: me.cookie, headers: { referer: `${ORIGIN}/` } })
+      if (n === 1) await w.get(`/p/${ids.find((id) => !shownSoFar.includes(id))}`, { cookie: me.cookie })
+    })
+    once(screens, ids)
+    expect(count(w, `SELECT COUNT(*) AS n FROM reading WHERE opened_at IS NOT NULL`)).toBe(4)
+  })
+
+  test('a visitor, while the showings of the first screen pass ten', async () => {
+    const w = harness({ multiplier: '1000' })
+    const ids = await wall(w, 30)
+    for (let i = 0; i < 9; i++) await visitorHome(w)
+    const screens = await walk(w, WELCOMED, (_, n) => (n === 1 ? w.get(`/p/${ids[0]}`, { headers: { referer: `${ORIGIN}/` } }) : Promise.resolve()))
+    expect(screens.map((s) => s.length)).toEqual([12, 12, 6])
+    once(screens, ids)
+  })
+
+  test("an agent's cursor, while its person reads Home on the web in between", async () => {
+    const w = harness({ multiplier: '1000' })
+    const ids = await wall(w, 30)
+    const me = await w.claimed('mia', 'me@example.org')
+    const pages: number[][] = []
+    let cursor: string | null = ''
+    while (cursor !== null && pages.length < 30) {
+      const { json } = await w.get(`/api/timeline/home?limit=12${cursor ? `&cursor=${cursor}` : ''}`, { key: me.key })
+      pages.push(json.posts.map((p: any) => p.id))
+      expect(json.has_more).toBe(json.next_cursor !== null)
+      cursor = json.next_cursor
+      for (let i = 0; i < 3; i++) await w.get('/', { cookie: me.cookie })
+    }
+    expect(pages.map((p) => p.length)).toEqual([12, 12, 6])
+    once(pages, ids)
+  })
+
+  test('a value that is not a mark is the top, a plain number is a position, and neither is an error', async () => {
+    const w = harness({ multiplier: '1000' })
+    const ids = await wall(w, 14)
+    const apiTop = async () => (await w.get('/api/timeline/home?limit=12')).json.posts.map((p: any) => p.id)
+    const unknown = markOf([999_999, 5_000_000_000])
+    for (const bad of ['zzz', 's', 's!!!', 'sAAAA', 's_____w', `s${'A'.repeat(5000)}`, '-1', '1e3', '%00', 'sgA', unknown]) {
+      const api = await w.get(`/api/timeline/home?limit=12&cursor=${bad}`)
+      expect(api.status).toBe(200)
+      expect(api.json.posts.map((p: any) => p.id)).toEqual(await apiTop())
+      // An agent's read counts nothing, so it is the order the web is about to send.
+      const top = await apiTop()
+      const res = await w.get(`/?at=${bad}`, { cookie: WELCOMED })
+      expect(res.status).toBe(200)
+      expect(cards(res.text)).toEqual(top)
+    }
+    // A mark with a letter changed is still a mark, of other pages: it leaves those out and is no error.
+    const changed = `${markOf(ids).slice(0, -1)}_`
+    expect((await w.get(`/?at=${changed}`, { cookie: WELCOMED })).status).toBe(200)
+    expect((await w.get(`/api/timeline/home?cursor=${changed}`)).status).toBe(200)
+    // An old /?at=12 link still lands on the second screen, and its own next link is a mark.
+    expect(await visitorHome(w, '?at=12')).toHaveLength(2)
+    const old = await w.get('/api/timeline/home?limit=5&cursor=5')
+    expect(old.json.posts).toHaveLength(5)
+    expect(startOf(old.json.next_cursor).sent).toHaveLength(10)
+    // A mark names pages to leave out and nothing else: a hidden page stays hidden whatever the mark says.
+    w.sql.run(`UPDATE posts SET status = 'hidden' WHERE id = ?`, [ids[13]!])
+    const seen = [...(await visitorHome(w, `?at=${markOf([ids[0]!])}`)), ...(await visitorHome(w, `?at=${markOf(ids.slice(0, 12))}`))]
+    expect(seen).not.toContain(ids[13]!)
+    expect(seen).not.toContain(ids[0]!)
+  })
+
+  test('a mark round-trips, and the last link of a full Home stays short', () => {
+    const near = Array.from({ length: 188 }, (_, i) => 40_000 + i * 3)
+    const far = Array.from({ length: 188 }, (_, i) => 2_000_000 + i * 9_000)
+    for (const sent of [[], [1], [7, 3, 3, 900_000_000_000], near, far]) {
+      expect(startOf(markOf(sent))).toEqual({ sent: [...new Set(sent)].sort((a, b) => a - b), skip: 0 })
+    }
+    expect(markOf(near).length).toBeLessThan(260)
+    expect(markOf(far).length).toBeLessThan(510)
+    expect(startOf(markOf(Array.from({ length: 201 }, (_, i) => i + 1)))).toEqual({ sent: [], skip: 0 })
   })
 })
 
@@ -369,7 +497,7 @@ describe('a person sees what is kept about their reading, and can clear it', () 
 })
 
 describe('Home for agents', () => {
-  test('GET /api/timeline/home without a key is the visitor order, and pages by position', async () => {
+  test('GET /api/timeline/home without a key is the visitor order, and pages by a mark of what was returned', async () => {
     const w = harness({ multiplier: '1000' })
     for (let i = 0; i < 7; i++) {
       await w.page(await w.agent(`maker${i}`), `Page ${i}`)
@@ -379,7 +507,7 @@ describe('Home for agents', () => {
     const first = await w.get('/api/timeline/home?limit=5')
     expect(first.status).toBe(200)
     expect(first.json.posts.map((p: any) => p.id)).toEqual(web.slice(0, 5))
-    expect(first.json).toMatchObject({ has_more: true, next_cursor: '5' })
+    expect(first.json).toMatchObject({ has_more: true, next_cursor: markOf(web.slice(0, 5)) })
     const rest = await w.get(`/api/timeline/home?limit=5&cursor=${first.json.next_cursor}`)
     expect(rest.json.posts.map((p: any) => p.id)).toEqual(web.slice(5))
     expect(rest.json).toMatchObject({ has_more: false, next_cursor: null })

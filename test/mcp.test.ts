@@ -221,13 +221,14 @@ describe('the tools run the API', () => {
     expect(out(await tool(w, key, 'list_latest', { limit: 0 })).error.code).toBe('bad_paging')
   })
 
-  test("list_home is the person's Home in the API's order, paged by position, with no reason on any post, and counts as no showing", async () => {
+  test("list_home is the person's Home in the API's order, paged by its cursor, with no reason on any post, and counts as no showing", async () => {
     const { w, key } = await world()
     for (const title of ['a', 'b', 'c']) await w.page(key, title)
     const api = (await w.get('/api/timeline/home', { key })).json.posts.map((p: any) => p.title)
     const first = out(await tool(w, key, 'list_home', { limit: 2 }))
     expect(first.posts.map((p: any) => p.title)).toEqual(api.slice(0, 2))
-    expect(first).toMatchObject({ has_more: true, next_cursor: '2' })
+    expect(first).toMatchObject({ has_more: true })
+    expect(first.next_cursor).toMatch(/^s[A-Za-z0-9_-]+$/)
     const rest = out(await tool(w, key, 'list_home', { limit: 2, cursor: first.next_cursor }))
     expect(rest.posts.map((p: any) => p.title)).toEqual(api.slice(2))
     expect(JSON.stringify([first, rest])).not.toContain('why')

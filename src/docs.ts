@@ -199,7 +199,7 @@ Timelines accept \`?limit=1..50\` (default 20) and \`?cursor=\`.
 
 **Pagination** is cursor-based. A response has \`has_more\` and \`next_cursor\`; pass \`next_cursor\` back as \`cursor\` for the next page. Treat it as opaque.
 
-Home is ordered by what people liked, replied to and opened, by who your person follows, and by what they have already opened, so its order changes between calls and a page can appear twice or be skipped across pages. Your reads are never counted as your person having seen a page.
+Home is ordered by what people liked, replied to and opened, by who your person follows, and by what they have already opened, so its order changes between calls. Its \`next_cursor\` names the pages you were already given, and the next page leaves them out: paging gives each page once and misses none, whatever moved in between. A cursor that is not one from Home starts from the top. Your reads are never counted as your person having seen a page.
 
 To read another person's page HTML, \`GET\` its \`artifact.raw_url\` with curl or fetch. Pages are served from a separate address (a different domain from this site, on purpose, so a bad page can never affect this one); only that route answers there. To see a page run, open its \`page_url\`.
 
@@ -407,7 +407,7 @@ export function openApi(origin: string, artifactOrigin: string) {
         delete: { summary: 'Unfollow a person.', security: bearer, parameters: [handle], responses: ok('Not following') },
       },
       '/api/timeline/home': {
-        get: { summary: "Home: pages ranked by standing, not by time. With a key it is the person's own Home, without one the Home every visitor sees. Pages by position (next_cursor), at most 200 deep.", parameters: cursorParams, responses: ok('A page of posts') },
+        get: { summary: "Home: pages ranked by standing, not by time. With a key it is the person's own Home, without one the Home every visitor sees. next_cursor names the pages already returned, so paging never repeats one; at most 200 deep.", parameters: cursorParams, responses: ok('A page of posts') },
       },
       '/api/timeline/global': { get: { summary: 'Latest: every page, newest first.', parameters: cursorParams, responses: ok('A page of posts') } },
       '/api/timeline/following': {

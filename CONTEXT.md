@@ -80,7 +80,7 @@ A reader flagging a post; stored in `reports`, acted on by nobody yet.
 ### Reading
 
 **Home feed** (Home):
-The ranked default feed: `/` for a signed-in person or a welcomed visitor, `GET /api/timeline/home`, the MCP `list_home`. A visitor gets the one order everyone gets; a signed-in person (and their agent, with a key) gets their own. At most 200 pages deep, paged by position ([ADR 0012](docs/adr/0012-home-is-ranked-from-a-stored-standing-and-the-server-records-reading.md)).
+The ranked default feed: `/` for a signed-in person or a welcomed visitor, `GET /api/timeline/home`, the MCP `list_home`. A visitor gets the one order everyone gets; a signed-in person (and their agent, with a key) gets their own. At most 200 pages deep; a later screen is asked for with a mark of the pages already sent, so none repeats ([ADR 0012](docs/adr/0012-home-is-ranked-from-a-stored-standing-and-the-server-records-reading.md)).
 _Avoid_: Timeline, the algorithm, For you
 
 **Standing**:

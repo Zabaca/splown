@@ -23,7 +23,7 @@ import { storeReport } from './api'
 import { ARTIFACT_SANDBOX } from './artifact'
 import type { Deps, Env, Person } from './db'
 import { ApiError } from './errors'
-import { homeFeed, positionOf, recordOpen, recordView } from './home'
+import { homeFeed, recordOpen, recordView, startOf } from './home'
 import { ago, html, raw, Raw } from './html'
 import { avatar, brandMark, I, layout, PAGE_COOP, pageCsp } from './layout'
 import { getPost, listPosts, paging, personCounts, TOP_LEVEL, type PostRow } from './posts'
@@ -197,13 +197,14 @@ web.get('/', async (c) => {
   if (cursor !== undefined) return c.redirect(`/latest?cursor=${encodeURIComponent(cursor)}`, 302)
   const viewer = await signedIn(c)
   const welcomed = hasWelcomed(c)
-  const at = positionOf(c.req.query('at'))
+  const start = startOf(c.req.query('at'))
+  const top = start.sent.length === 0 && start.skip === 0
   if (!viewer && !welcomed && c.req.query('at') === undefined) {
     const { rows } = await heroRows(c)
     return page(c, layout({ title: 'splown: share what you made with AI', nav: 'all', viewer: null, splash: splash(c, rows[0] ?? null), body: html`` }))
   }
-  const { rows, next } = await homeFeed(c.env.DB, { viewerId: viewer?.id, position: at, limit: WALL, now: c.get('deps').now() })
-  await recordView(c, 'home', viewer?.id, rows, at === 0)
+  const { rows, next } = await homeFeed(c.env.DB, { viewerId: viewer?.id, start, limit: WALL, now: c.get('deps').now() })
+  await recordView(c, 'home', viewer?.id, rows, top)
   // A person who is signed in never needs the splash, and stays without it after signing out.
   return page(
     c,
@@ -215,7 +216,7 @@ web.get('/', async (c) => {
       width: 'none',
       body: html`<h1 class="sr">Home: pages on splown</h1>
 ${tabs('home', viewer)}
-${grid(c, rows, at > 0 ? emptyFeed('That is all of Home.', html`<a href="/latest">Latest</a> has every page, newest first.`) : emptyFeed('Nothing here yet.'))}
+${grid(c, rows, !top ? emptyFeed('That is all of Home.', html`<a href="/latest">Latest</a> has every page, newest first.`) : emptyFeed('Nothing here yet.'))}
 ${next !== null ? html`<a class="more" href="/?at=${next}" rel="next">More pages${I.older}</a>` : rows.length ? html`<a class="more quiet" href="/latest">Every page, newest first${I.older}</a>` : ''}`,
     }),
     200,

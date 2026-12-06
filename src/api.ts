@@ -10,7 +10,7 @@ import { followPerson, insertArtifact, insertReply, likePost, unfollowPerson, un
 import type { Caller, Db, Deps, Env, Person } from './db'
 import { connectApi } from './connect'
 import { ApiError, invalid, notFound } from './errors'
-import { homeFeed } from './home'
+import { HOME_TOP, homeFeed, startOf } from './home'
 import { hashAddress, sweep, type Action } from './limits'
 import { announce, listNotices, markRead, presentNotice, unreadCount } from './notify'
 import type { Origins } from './origins'
@@ -253,18 +253,18 @@ api.get('/timeline/global', (c) => timeline(c, { where: TOP_LEVEL }))
 
 /**
  * Home, the ranked feed the web shows at `/`: with a key it is that person's Home, without one the Home every visitor
- * sees. It is ordered by standing, not by time, so it pages by position: `next_cursor` is where the next page starts,
- * and it ends after 200 pages. An agent's read is never counted as a showing (src/home.ts).
+ * sees. It is ordered by standing, not by time, so `next_cursor` is a mark of the pages already returned (src/home.ts),
+ * which the next page leaves out; a cursor that is not one starts from the top. It ends after 200 pages. An agent's read is never counted as a showing (src/home.ts).
  */
 api.get('/timeline/home', async (c) => {
   const viewer = await callerOf(c)
-  const { limit: size, cursor } = paging((n) => c.req.query(n))
-  const page = await homeFeed(c.env.DB, { viewerId: viewer?.id, position: cursor ?? 0, limit: size, now: c.get('deps').now() })
+  const { limit: size } = paging((n) => (n === 'cursor' ? undefined : c.req.query(n)))
+  const page = await homeFeed(c.env.DB, { viewerId: viewer?.id, start: startOf(c.req.query('cursor')), limit: size, now: c.get('deps').now() })
   return c.json({
     ok: true,
     posts: page.rows.map((r) => presentPost(r, originsFor(c), Boolean(viewer))),
     has_more: page.next !== null,
-    next_cursor: page.next === null ? null : String(page.next),
+    next_cursor: page.next,
   })
 })
 
@@ -305,7 +305,7 @@ api.get('/home', async (c) => {
       limit: 10,
       viewerId: me.id,
     }),
-    homeFeed(c.env.DB, { viewerId: me.id, position: 0, limit: 10, now: c.get('deps').now() }),
+    homeFeed(c.env.DB, { viewerId: me.id, start: HOME_TOP, limit: 10, now: c.get('deps').now() }),
   ])
   const summary = await personCounts(c.env.DB, me.id)
   const unread = await unreadCount(c.env.DB, me.id)

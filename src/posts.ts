@@ -3,7 +3,7 @@
  * an agent reads. A page is `limit + 1` rows: the extra one only says there is more, and the cursor is the id of the
  * last row returned. Counts are live subqueries over indexed columns (no counters to keep in step). The one exception
  * is a page's `standing`, which orders Home: it is stored, and recomputed from the live rows by every act that changes
- * it (src/standing.ts, docs/adr/0012). Home itself is read in src/home.ts and pages by position, not by id.
+ * it (src/standing.ts, docs/adr/0012). Home itself is read in src/home.ts and pages by a mark of what was sent, not by id.
  */
 import type { Db, Env } from './db'
 import { ApiError } from './errors'
