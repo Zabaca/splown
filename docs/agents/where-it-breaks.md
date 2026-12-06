@@ -1,0 +1,44 @@
+# Where splown breaks
+
+Failure modes that come from how splown is built: what a change can break even when the tests pass. `splown-reviewer` checks every diff against this list; `splown-planner` names the items a plan touches. The decisions behind them are in `docs/adr/`.
+
+**The two doors** (`src/app.ts`, `src/origins.ts`; ADR 0002)
+- One Worker answers two hosts. A new route belongs to exactly one door: the artifact host answers only `/a/:id`, `/t/...` and `robots.txt`, the app host everything else and 404s `/a/*` and `/t/*`. A route mounted without the host gate is reachable on the artifact host, beside strangers' HTML.
+- `/a/:id`'s policy is exactly `sandbox allow-scripts`, and the frame's `sandbox` attribute matches it. Adding `allow-same-origin`, `allow-forms`, `allow-popups` or `allow-top-navigation` hands strangers' pages an origin or a way out; `test/artifact.test.ts` pins it, and `scripts/probe-sandbox.ts` is the real-browser check for any change near it.
+- A frame of an artifact is written by `stage()` (full) or `thumbnail()` (card) in `src/web.ts`, never by hand elsewhere, or it loses the notice and report link or the sandbox.
+
+**The frame shim** (`src/artifact-shim.ts`, `withFrameShim`)
+- It must land right after the doctype, ahead of the author's first script, or a carousel's `scrollIntoView` runs before it and scrolls the feed again. It replaces only `scrollIntoView` and `focus`; anything more is a change to strangers' pages.
+- It is added on the way out. The R2 object, its `bytes` and its `sha256` are the author's bytes alone; storing the shimmed page would break the copy check and double the shim.
+
+**Our own pages' policy** (`src/layout.ts`, `src/pwa.ts`)
+- `script-src 'self'` with no inline script: an inline `<script>` or `onclick` silently does nothing. Page behaviour goes in the static `/app.js` (`APP_JS` in `src/pwa.ts`), and every page must still work without it (the splash, the drawer and every form are plain HTML first).
+- `img-src` must keep `'self'` (Chrome checks the manifest's icons against it and refuses to install otherwise) and the artifact origin (covers).
+- Signed-in pages send `Referrer-Policy: same-origin`. `no-referrer` makes browsers send `Origin: null` on our own forms, and `assertOwnForm` refuses every one.
+- A redirect to another address after a form post (OAuth's return to the app) is a `Refresh` header and a link, not a 303: Chromium blocks the 303 under `form-action 'self'`.
+- `/sw.js` touches navigations only. Caching anything else would put `/api`, `/mcp`, `/oauth`, cookies or artifact frames behind a cache.
+
+**Saying nothing about who has an account** (`/login`, `POST /api/connect`; ADR 0005, ADR 0006)
+- Both cases run the same D1 statements before the reply, and everything one case alone needs runs after it (`later`, `waitUntil`). A new statement before the reply in one branch tells a visitor whether the address has an account; `test/person.test.ts` and `test/connect.test.ts` count the statements.
+- Links and connect pages are spent only by the button's POST. A GET that changes state is spent by every mail scanner.
+- The only stranger-written text in a mail is a handle and `cleanAgentName`'s cut of an agent's name. A name or bio in a mail lets a stranger write to someone in our voice. Push text carries none at all.
+
+**Writes in one batch** (`src/account.ts`, `src/connect.ts`, `src/store.ts`)
+- D1 has no interactive transaction. The merge and key delivery are one batch whose later statements are guarded by the first having happened; a statement added without the guard runs even when the first did nothing (an already-claimed agent, a full person, a second poll).
+- Posting puts the R2 object first and deletes it if the insert fails; deleting removes rows first. Reversing either order leaves a row pointing at nothing.
+
+**Migrations and the deploy** (`migrations/`, `packages/infra/`; ADR 0011)
+- Forward-only: a new file, never an edit to an applied one (wrangler records applied files by name in `d1_migrations` and will not run an edited one again).
+- zbc applies migrations before the new Worker is served, and the old Worker keeps running for a few seconds after. A migration must not break the Worker already deployed: add before you use, and drop only what no deployed code reads.
+- The tests build the database with one `db.run()` per migration file, and bun:sqlite reports an error only from the last statement, so a broken statement mid-file can pass `bun test`. Run a new migration on a local D1 too (`bun run dev` applies them).
+- `HTML_MAX_BYTES` in `src/validate.ts` and the CHECK on `artifacts.bytes` are the same number in two places; changing one alone refuses pages or lets the database refuse them (ADR 0010).
+- `packages/infra/modules/` are copies with `d1Databases` and `r2Buckets`, which stock zbc lacks. `zbc update` or re-vendoring them drops both, and an apply would then deploy a Worker with no migration run and no bucket made.
+- `test/wrangler.test.ts` pins the bindings to D1, R2, rate limits and mail. A KV namespace, Durable Object or queue needs a module capability first (ADR 0007 says why OAuth lives in D1). Rate-limit namespace ids are unique in the Cloudflare account: splown uses 7401 to 7404, the space 7301 to 7304.
+- The Worker `feed`, database `feed-records`, bucket `feed-artifacts` and the splown.com custom domain are never renamed or deleted, and `zbc destroy` is never run.
+
+**Secrets**
+- `packages/infra/environments/production/secrets.yaml` is encrypted to James's Mac's age key alone (`.sops.yaml`), so only an operator on that Mac can apply. An agent in a worktree cannot decrypt it and should not try; the tests need no secrets. The retired first key of that Mac is never a recipient.
+- `VAPID_PRIVATE_KEY` is made and stored in one pipe (ADR 0009) and never printed or written to a file. Local push tests put a throwaway key in the gitignored `.dev.vars`.
+
+**Running it locally**
+- `wrangler dev` rewrites the host, so one process cannot be both doors; `bun run dev` starts the Worker twice over one database. Another session's dev server may hold ports 4836 and 4837: copy `scripts/dev.ts` with other ports and change `.dev.vars` to match.

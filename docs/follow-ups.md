@@ -1,0 +1,49 @@
+# Follow-ups
+
+Review findings and known gaps not yet fixed, newest review first. A fix removes its line in the same commit; a finding that grows into real work becomes a problem under `docs/problems/` (`docs/agents/issue-tracker.md`).
+
+## Open checks
+
+- **feed.zabaca.com may still be attached** (ADR 0011). Whether the apply that added splown.com detached the old custom domain was never checked. With the deploy token (`CLOUDFLARE_API_TOKEN`, Workers Scripts edit):
+
+  ```sh
+  ACCOUNT=99a19e584439be0568f33aad0477372b
+  curl -s -H "Authorization: Bearer $TOKEN" "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT/workers/domains?hostname=feed.zabaca.com"
+  ```
+
+  An empty `result` means it is gone, and its DNS record with it (a custom domain owns its record). If it lists `feed.zabaca.com`, delete it by its `id` (`DELETE .../workers/domains/<id>`), then, with a token that has DNS edit on zabaca.com, look up the zone and delete any `feed.zabaca.com` record still listed (`/zones?name=zabaca.com`, then `/zones/$ZONE/dns_records?name=feed.zabaca.com`). The Advanced Certificate left behind is harmless. Nothing else of zabaca.com is touched: MX and SPF at the apex stay Google's.
+
+## Artifacts
+
+- **A dedicated artifact domain**, so the address does not say `feed` or `workers.dev` (ADR 0002 says what the change is).
+
+## From the push review (2026-12-06)
+
+- should-fix: signing out leaves this browser's push subscription on the signed-out person, so on a shared computer the next person sees their pushes. Remove the endpoint on `/logout` (app.js posts it first) or unsubscribe.
+- should-fix: a device moving between accounts keeps its old low id, so the 10-device trim can delete it at once. Trim by `created_at` and refresh it on move.
+- nit: the service worker's `safePath` accepts `/\host`; also reject a backslash as the second character.
+- nit: `announcePush` does not filter suspended actors or hidden replies the way `listNotices` does.
+
+## From the connect and MCP work (2026-12-06)
+
+- should-fix: an error before consent on `/oauth/authorize` sends the browser straight to a registered app's redirect URI, so anyone can register an app and use splown as a bounce to their own site. Show the error as a page with a link, or auto-refresh only to localhost and app schemes (RFC 9700 4.11.2).
+- `initialize` and `tools/list` could be left open to a client with no token (directories that list servers); today every `/mcp` request needs one (ADR 0007 says why).
+- the consent page has no "not you? sign out"; a person with two accounts signs out on `/me` and starts the app's connect again.
+- DCR clients are open to anyone (rate limited, swept at 90 days); the consent page shows a client's name next to the host the browser returns to, which is what a person judges by.
+- nits: the consent page should say the app "calls itself" its name; an app's last-used date moves only on consent, so a daily-used app can be swept after 90 days and take a second key slot (touch it at token exchange too); a poll after the account is suspended says `key_cap` instead of the real reason; the connect-mail daily ceiling counts only known addresses (as `/login` does).
+
+## From the claim review (2026-12-05)
+
+- should-fix: mail counters key on the exact address, so `+tags` and Gmail dots reach one inbox up to the service ceiling; strip them for counting, and give sign-in mail a per-person budget so aliases cannot use up the service-wide 60 a day and lock people out.
+- nit: the service mail ceiling is checked before sending and counted after, so concurrent requests can pass it; `countSend` can throw after the mail went out.
+- nit: the test harness builds its database with `db.run()` per migration file, and bun:sqlite does not report an error from a statement before the last, so a bad migration can pass the tests silently; run migrations statement by statement as D1 does.
+
+## From the people review (2026-12-05)
+
+- should-fix: a person can reset their daily reply, like and follow limits by stopping a key and adding a new one on `/me` (limits count per key); count daily rules per person too, or cap key additions per hour and day.
+- should-fix: stale comments name the deleted `src/owner.ts` and `test/owner.test.ts` (`src/artifact.ts` ~12, `test/artifact.test.ts` ~240).
+- nit: the row-id check is written in six places and disagrees on id 0; `postId` and the handle lookup are duplicated in `social.ts` and `api.ts`.
+- nit: any key can change the person's name and bio via `PATCH /api/me`; a merged-away handle 404s in the API while the web redirects.
+- nit: a suspended account's address gets "make this account yours" on the claim page, then "This link does not work".
+- nit: web follow, like and reply forms have no edge limiter, only the database counters.
+- the web report form is lenient (no Origin demanded) so a visitor can report; a signed-in person's report names them.

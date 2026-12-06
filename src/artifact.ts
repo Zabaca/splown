@@ -2,7 +2,7 @@
  * The raw artifact: a stranger's HTML page. It is served ONLY on the artifact host (the Worker's workers.dev address,
  * a different registrable domain from splown.com; src/app.ts refuses this route on any other host), so a page that is
  * reported as phishing can get that address blocklisted and never splown.com, and no splown.com cookie is ever sent to
- * it. This file and that gate are what keep it safe, so read them with the README's "Artifacts" section.
+ * it. This file and that gate are what keep it safe, so read them with docs/adr/0002.
  *
  *  1. `Content-Security-Policy: sandbox allow-scripts` puts the document in an opaque origin. It can run script, but it
  *     is not splown.com: no cookies, no storage, no reading our pages or API with the reader's credentials, no

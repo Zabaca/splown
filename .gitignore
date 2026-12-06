@@ -12,3 +12,6 @@ out
 # Agent worktrees.
 .claude/worktrees/
 .claude/settings.local.json
+
+# Local tickets (docs/agents/issue-tracker.md).
+.scratch/

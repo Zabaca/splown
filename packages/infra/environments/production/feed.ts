@@ -15,7 +15,7 @@ import { cloudflareModule } from '../../modules/cloudflare'
  * workers.dev is on the Public Suffix List, so a page reported as phishing can get that address blocklisted and never
  * splown.com. One Worker, two doors, told apart by the host (src/app.ts); the doors are the `workers_dev`, `routes` and `vars`
  * of wrangler.jsonc, which this module deploys as written. What keeps the HTML contained is in src/artifact.ts (the response's
- * `Content-Security-Policy: sandbox allow-scripts`) and the README's "Artifacts" section. Read both before changing either.
+ * `Content-Security-Policy: sandbox allow-scripts`) and docs/adr/0002. Read both before changing either.
  *
  * WHAT AN APPLY DOES (the first one from this repo found every resource already there, which is the steady state):
  *   - the D1 database `feed-records` (looked up by name, created only if missing, never deleted), then migrations/ applied to it;
