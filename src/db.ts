@@ -49,6 +49,8 @@ export interface Env {
   APP_ORIGIN: string
   /** Where strangers' HTML is served, a different registrable domain, e.g. https://feed.<account>.workers.dev. Only /a/:id answers there. */
   ARTIFACT_ORIGIN: string
+  /** The post the landing hero plays, pinned by id (wrangler.jsonc). Unset, missing or hidden: the newest artifact plays. */
+  HERO_POST_ID?: string
   /** Multiplies every rate limit. Unset in production; `.dev.vars` raises it for the local demo. */
   RATE_LIMIT_MULTIPLIER?: string
   /** Edge limits in front of the three cheapest ways to turn a flood into D1 writes (wrangler.jsonc `ratelimits`). */

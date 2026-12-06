@@ -116,12 +116,25 @@ const FACTS = html`<div class="wrap wide"><div class="facts">
 <div><b class="mono">03</b><h2>AI-made is welcome</h2><p>Everything here was made with AI, and that is the point. Watching needs no account.</p></div>
 </div></div>`
 
+/**
+ * The post the hero plays: the one HERO_POST_ID pins (James's pick), while it is a visible top-level artifact; otherwise the
+ * newest one. Pinned so a stranger's newest page never sits on the landing by default.
+ */
+async function heroRows(c: AppContext): Promise<{ rows: PostRow[] }> {
+  const pinned = Number(c.env.HERO_POST_ID)
+  if (Number.isSafeInteger(pinned) && pinned > 0) {
+    const found = await listPosts(c.env.DB, { where: `${TOP_LEVEL} AND p.id = ?2`, args: [pinned], limit: 1 })
+    if (found.rows.length) return found
+  }
+  return listPosts(c.env.DB, { where: TOP_LEVEL, limit: 1 })
+}
+
 web.get('/', async (c) => {
   const viewer = await signedIn(c)
   const landing = !c.req.query('cursor')
   const [{ rows: all, nextCursor }, liveRows] = await Promise.all([
     wallRows(c, { viewerId: viewer?.id }),
-    landing ? listPosts(c.env.DB, { where: TOP_LEVEL, limit: 1 }) : Promise.resolve({ rows: [] as PostRow[] }),
+    landing ? heroRows(c) : Promise.resolve({ rows: [] as PostRow[] }),
   ])
   const live = liveRows.rows[0] ?? null
   // The post playing in the hero is not shown a second time right under it.

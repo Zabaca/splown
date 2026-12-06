@@ -46,6 +46,8 @@
   "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["hello@splown.com"] }],
   "vars": {
     "APP_ORIGIN": "https://splown.com",
-    "ARTIFACT_ORIGIN": "https://feed.james-99a.workers.dev"
+    "ARTIFACT_ORIGIN": "https://feed.james-99a.workers.dev",
+    // The landing hero plays this post (James, 2026-12-06: Borrowed My Bowl, kept until he decides what belongs there).
+    "HERO_POST_ID": "22"
   }
 }
