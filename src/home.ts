@@ -4,7 +4,8 @@
  * Reading Home is two steps. First the window: the 200 highest standings in one index walk (and, for a signed-in
  * person, the newest few pages of each person they follow), as a few numbers per page and never a whole post. The pure
  * `rankHome` (src/ranking.ts) orders it. Then only the posts of the screen asked for are read in full, through the same
- * `listPosts` every other list uses. Home pages by position in that order, not by post id.
+ * `listPosts` every other list uses. Home does not page by post id: a later screen is asked for with a mark of the pages
+ * already sent (`homeFeed`).
  *
  * Recording is "push, not poll" (CLAUDE.md): the server already knows which cards it sent and which page was opened,
  * so it writes that itself after the reply has gone (`later`), in one batch. No page, script or agent reports back.
@@ -14,6 +15,7 @@
  *   - `daily_totals`: per day, feed views and opens, with no record of who.
  * A visitor adds to the totals only. An agent's API read adds to nothing. A crawler or a prefetch adds to nothing.
  */
+import { b64url, bytesOf } from './base64url'
 import type { Db } from './db'
 import { listPosts, type PostRow } from './posts'
 import { isShowingMark, rankHome, WINDOW, type Candidate, type Reader } from './ranking'
@@ -97,27 +99,91 @@ async function windowFor(db: Db, viewerId: number | undefined, now: number): Pro
 
 export type HomePage = {
   rows: PostRow[]
-  /** The position the next screen starts at, or null at the end of Home. */
-  next: number | null
+  /** The mark the next screen is asked for with (`/?at=`, the API's `cursor`), or null at the end of Home. */
+  next: string | null
 }
 
-/** One screen of Home: for the person `viewerId`, or (none) the Home every visitor sees. */
-export async function homeFeed(db: Db, opts: { viewerId?: number; position: number; limit: number; now: number }): Promise<HomePage> {
-  if (opts.position >= WINDOW) return { rows: [], next: null }
+/**
+ * Where a screen of Home starts: the pages this visit was already sent, which are left out, and then a count to pass
+ * over. A mark made here carries the first and no count. A plain number (a link from before marks, or one typed by
+ * hand) is the count alone: a position in the order as it is now.
+ */
+export type HomeStart = { sent: readonly number[]; skip: number }
+
+export const HOME_TOP: HomeStart = { sent: [], skip: 0 }
+
+/**
+ * The pages already sent, as a mark: `s`, then the ids in rising order, each as its distance from the one before in
+ * base-128 (seven bits a byte, the high bit set on all but a number's last byte), as unpadded base64url. Ids in the
+ * window sit close together, so a page costs one or two bytes: the last link of a full Home is a few hundred letters.
+ */
+export function markOf(sent: readonly number[]): string {
+  const bytes: number[] = []
+  let last = 0
+  for (const id of [...new Set(sent)].sort((a, b) => a - b)) {
+    let gap = id - last
+    last = id
+    while (gap >= 128) {
+      bytes.push((gap % 128) | 128)
+      gap = Math.floor(gap / 128)
+    }
+    bytes.push(gap)
+  }
+  return `s${b64url(new Uint8Array(bytes))}`
+}
+
+/**
+ * `at` or `cursor` from a query string. Anything that is not a mark made by `markOf` or a whole number is the top:
+ * the value only ever names pages to leave out of a list the reader may see anyway, so a wrong one is not an error.
+ */
+export function startOf(raw: string | undefined): HomeStart {
+  if (raw === undefined) return HOME_TOP
+  if (/^\d{1,6}$/.test(raw)) return { sent: [], skip: Number(raw) }
+  if (!/^s[A-Za-z0-9_-]{1,2400}$/.test(raw)) return HOME_TOP
+  const bytes = bytesOf(raw.slice(1))
+  if (!bytes) return HOME_TOP
+  const sent: number[] = []
+  let last = 0
+  let gap = 0
+  let scale = 1
+  for (const byte of bytes) {
+    gap += (byte & 127) * scale
+    if (byte & 128) {
+      scale *= 128
+      if (scale > 2 ** 42) return HOME_TOP
+      continue
+    }
+    last += gap
+    if (gap === 0 || !Number.isSafeInteger(last) || sent.length >= WINDOW) return HOME_TOP
+    sent.push(last)
+    gap = 0
+    scale = 1
+  }
+  return scale === 1 ? { sent, skip: 0 } : HOME_TOP
+}
+
+/**
+ * One screen of Home: for the person `viewerId`, or (none) the Home every visitor sees.
+ *
+ * Sending a screen and opening a card both change the order (showings count, an opened page sinks), so a later screen
+ * is not "the next positions": it is the order as it is now with the pages this visit was already sent left out, and
+ * the mark it returns names those and its own. Paging therefore never sends a page twice and reaches every page of the
+ * window, whatever moved in between. Nothing is stored for it and nothing more is read.
+ */
+export async function homeFeed(db: Db, opts: { viewerId?: number; start: HomeStart; limit: number; now: number }): Promise<HomePage> {
+  const sent = new Set(opts.start.sent)
+  const before = sent.size + opts.start.skip
+  if (before >= WINDOW) return { rows: [], next: null }
   const { window, reader } = await windowFor(db, opts.viewerId, opts.now)
-  const order = rankHome(window, reader).slice(0, WINDOW)
-  const ids = order.slice(opts.position, opts.position + opts.limit)
+  const rest = rankHome(window, reader).filter((id) => !sent.has(id))
+  const ids = rest.slice(opts.start.skip, opts.start.skip + Math.min(opts.limit, WINDOW - before))
   if (!ids.length) return { rows: [], next: null }
   const { rows } = await listPosts(db, { where: `p.id IN (SELECT value FROM json_each(?2))`, args: [JSON.stringify(ids)], limit: ids.length, viewerId: opts.viewerId })
   const place = new Map(ids.map((id, i) => [id, i]))
   rows.sort((a, b) => place.get(a.id)! - place.get(b.id)!)
-  const end = opts.position + opts.limit
-  return { rows, next: end < order.length ? end : null }
-}
-
-/** `position` from a query string: a whole number, anything else is the top. */
-export function positionOf(raw: string | undefined): number {
-  return raw !== undefined && /^\d{1,6}$/.test(raw) ? Number(raw) : 0
+  const end = opts.start.skip + ids.length
+  const more = end < rest.length && before + ids.length < WINDOW
+  return { rows, next: more ? markOf([...sent, ...rest.slice(0, end)]) : null }
 }
 
 // ---- Recording ------------------------------------------------------------------------------------------------------
