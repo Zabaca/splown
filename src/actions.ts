@@ -7,26 +7,70 @@ import { utf8Length } from './crypto'
 import type { Db, Env } from './db'
 import { ApiError, notFound } from './errors'
 import { getPost, type PostRow } from './posts'
-import { dropObject, putArtifact } from './store'
+import { dropObject, putArtifact, putThumb } from './store'
+import type { ThumbImage } from './thumb'
+import type { ThumbUpdate } from './validate'
 
 /**
- * Publish a page. The page goes to R2 first, so a row never points at an object that was not stored; if the rows then
- * fail to insert, the object is deleted again (src/store.ts). Returns the new post's id.
+ * Publish a page. The page (and its cover image, when it has one) goes to R2 first, so a row never points at an object
+ * that was not stored; if the rows then fail to insert, the objects are deleted again (src/store.ts). Returns the new
+ * post's id.
  */
-export async function insertArtifact(env: Pick<Env, 'DB' | 'ARTIFACTS'>, personId: number, page: { title: string; text: string; html: string }, now: number): Promise<number> {
+export async function insertArtifact(
+  env: Pick<Env, 'DB' | 'ARTIFACTS'>,
+  personId: number,
+  page: { title: string; text: string; html: string; thumbnail?: ThumbImage | null; thumbParam?: boolean },
+  now: number,
+): Promise<number> {
   const db = env.DB
   const stored = await putArtifact(env.ARTIFACTS, page.html)
+  let thumbKey: string | null = null
   try {
+    if (page.thumbnail) thumbKey = await putThumb(env.ARTIFACTS, page.thumbnail)
     const result = await db.batch([
       db.prepare(`INSERT INTO posts (account_id, kind, title, body, reply_to, created_at) VALUES (?, 'artifact', ?, ?, NULL, ?)`).bind(personId, page.title, page.text, now),
       // Same batch, same connection: last_insert_rowid() is the post just inserted.
-      db.prepare(`INSERT INTO artifacts (post_id, bytes, sha256, r2_key) VALUES (last_insert_rowid(), ?, ?, ?)`).bind(utf8Length(page.html), stored.sha256, stored.key),
+      db
+        .prepare(`INSERT INTO artifacts (post_id, bytes, sha256, r2_key, thumb_key, thumb_type, thumb_param) VALUES (last_insert_rowid(), ?, ?, ?, ?, ?, ?)`)
+        .bind(utf8Length(page.html), stored.sha256, stored.key, thumbKey, page.thumbnail?.type ?? null, page.thumbParam ? 1 : 0),
     ])
     return Number(result[0]!.meta!.last_row_id)
   } catch (error) {
     await dropObject(env.ARTIFACTS, stored.key)
+    await dropObject(env.ARTIFACTS, thumbKey)
     throw error
   }
+}
+
+/**
+ * Change a page's cover: set or replace the image (`image`), remove it (`image: null`), and/or set the `?thumb` flag
+ * (`param`). The new object is stored before the row names it, and the old one is dropped after, so a reader is
+ * never pointed at nothing. A row that is not a page (a reply has no artifacts row) changes nothing and returns false.
+ */
+export async function updateThumb(env: Pick<Env, 'DB' | 'ARTIFACTS'>, postId: number, change: ThumbUpdate): Promise<boolean> {
+  const db = env.DB
+  const current = await db.prepare(`SELECT thumb_key FROM artifacts WHERE post_id = ?`).bind(postId).first<{ thumb_key: string | null }>()
+  if (!current) return false
+  let newKey: string | null = null
+  try {
+    if (change.image) newKey = await putThumb(env.ARTIFACTS, change.image)
+    const sets: string[] = []
+    const args: unknown[] = []
+    if (change.image !== undefined) {
+      sets.push('thumb_key = ?', 'thumb_type = ?')
+      args.push(newKey, change.image?.type ?? null)
+    }
+    if (change.param !== undefined) {
+      sets.push('thumb_param = ?')
+      args.push(change.param ? 1 : 0)
+    }
+    await db.prepare(`UPDATE artifacts SET ${sets.join(', ')} WHERE post_id = ?`).bind(...args, postId).run()
+  } catch (error) {
+    await dropObject(env.ARTIFACTS, newKey)
+    throw error
+  }
+  if (change.image !== undefined) await dropObject(env.ARTIFACTS, current.thumb_key)
+  return true
 }
 
 /** A reply: plain text under a visible post. */

@@ -11,6 +11,7 @@
  */
 import { sha256Hex } from './crypto'
 import type { Bucket } from './db'
+import type { ThumbImage } from './thumb'
 
 export const ARTIFACT_CONTENT_TYPE = 'text/html; charset=utf-8'
 
@@ -19,6 +20,17 @@ export async function putArtifact(bucket: Bucket, html: string): Promise<{ key: 
   const key = `artifacts/${crypto.randomUUID()}`
   await bucket.put(key, html, { httpMetadata: { contentType: ARTIFACT_CONTENT_TYPE } })
   return { key, sha256: await sha256Hex(html) }
+}
+
+/**
+ * Put a checked cover image in the bucket, under its own prefix beside the artifacts, and return the key to record. The
+ * key is random and the object is never overwritten: a replaced cover is a new key (and so a new address, which is what
+ * lets it be cached for good), and the old object is dropped once the row names the new one.
+ */
+export async function putThumb(bucket: Bucket, image: ThumbImage): Promise<string> {
+  const key = `thumbs/${crypto.randomUUID()}`
+  await bucket.put(key, image.bytes, { httpMetadata: { contentType: image.type } })
+  return key
 }
 
 /** Best effort, and never throws: a leftover object is harmless, a failed reply to the caller is not. */

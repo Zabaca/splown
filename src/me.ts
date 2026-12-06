@@ -17,6 +17,7 @@ import { avatar, I } from './layout'
 import { paging, personPosts, removePost } from './posts'
 import { assertOwnForm, edgeLimit, limit, personActor, readBytesCapped, readForm, type AppContext } from './request'
 import { act, asViewer, button, goto, guarded, listShell, privatePage, shell, signedIn, toLogin } from './session'
+import { checkImage } from './thumb'
 import { parseArtifact, parseProfileUpdate, SIZES } from './validate'
 
 export const myPages = new Hono<{ Bindings: Env; Variables: { deps: Deps } }>()
@@ -181,7 +182,7 @@ myPages.post('/me/posts/:id/delete', guarded((c) =>
 
 // ---- Post a page from the web ---------------------------------------------------------------------------------------
 
-const uploadForm = (c: AppContext, who: Me, values: { title?: string; caption?: string } = {}, error?: string, status = 200) =>
+const uploadForm = (c: AppContext, who: Me, values: { title?: string; caption?: string; supportsThumb?: boolean } = {}, error?: string, status = 200) =>
   privatePage(
     c,
     shell(
@@ -197,6 +198,10 @@ ${error ? html`<p class="notice" role="alert">${error}</p>` : ''}
 <textarea id="caption" name="caption" maxlength="${SIZES.caption}" rows="3">${values.caption ?? ''}</textarea>
 <label for="file">Your page</label>
 <input id="file" name="file" type="file" accept=".html,.htm,text/html" required>
+<label for="cover">Cover image (optional)</label>
+<input id="cover" name="cover" type="file" accept="image/png,image/jpeg,image/webp">
+<p class="hint">A PNG, JPEG or WebP, up to ${SIZES.thumb.toLocaleString('en-US')} bytes. It is what people see on the wall until they open your page.</p>
+<label class="check" for="supports_thumb"><input id="supports_thumb" name="supports_thumb" type="checkbox" value="1"${values.supportsThumb ? raw(' checked') : ''}><span>My page draws its own cover when loaded with ?thumb (used when there is no cover image)</span></label>
 <button type="submit">${I.upload}Post it</button>
 </form>
 </div>
@@ -231,7 +236,7 @@ myPages.post('/new', guarded(async (c) => {
     throw new ApiError(400, 'invalid_form', 'That upload could not be read.', 'Open /new and try the form again.')
   }
   const text = (name: string) => (typeof form.get(name) === 'string' ? (form.get(name) as string) : '')
-  const typed = { title: text('title'), caption: text('caption') }
+  const typed = { title: text('title'), caption: text('caption'), supportsThumb: text('supports_thumb') !== '' }
   try {
     const file = form.get('file')
     if (!(file instanceof File) || file.size === 0 || !/\.html?$/i.test(file.name)) throw invalid('file', 'must be an .html file.', 'Choose a page saved as .html.')
@@ -242,9 +247,12 @@ myPages.post('/new', guarded(async (c) => {
     } catch {
       throw invalid('file', 'is not UTF-8 text.', 'Save the page as UTF-8 and upload it again.')
     }
-    const parsed = parseArtifact({ title: typed.title, caption: typed.caption, html: page })
+    const parsed = parseArtifact({ title: typed.title, caption: typed.caption, html: page, supports_thumb: typed.supportsThumb })
+    // The cover image is optional (a browser sends an empty part when none was chosen). Its bytes, not its name or type, decide.
+    const cover = form.get('cover')
+    const thumbnail = cover instanceof File && cover.size > 0 ? checkImage(new Uint8Array(await cover.arrayBuffer()), 'cover') : null
     await limit(c, actor, ['post', 'artifact'])
-    const id = await insertArtifact(c.env, who.id, parsed, c.get('deps').now())
+    const id = await insertArtifact(c.env, who.id, { ...parsed, thumbnail }, c.get('deps').now())
     return goto(`/p/${id}`)
   } catch (error) {
     if (error instanceof ApiError && (error.status === 400 || error.status === 413)) return uploadForm(c, who, typed, `${error.message} ${error.hint}`, error.status)

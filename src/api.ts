@@ -6,14 +6,15 @@
  */
 import { Hono } from 'hono'
 import { createAgentAccount, HandleTaken, handleTaken, issueClaimLink, personByHandle, updateProfile } from './account'
-import { followPerson, insertArtifact, insertReply, likePost, unfollowPerson, unlikePost, visibleOr404 } from './actions'
+import { followPerson, insertArtifact, insertReply, likePost, unfollowPerson, unlikePost, updateThumb, visibleOr404 } from './actions'
 import type { Caller, Db, Deps, Env, Person } from './db'
 import { ApiError, invalid, notFound } from './errors'
 import { hashAddress, sweep, type Action } from './limits'
 import type { Origins } from './origins'
 import { getPost, listPosts, paging, personCounts, removePost, TOP_LEVEL, type PostRow } from './posts'
 import { addressOf, assertNotPaused, callerOf, edgeLimit, keyActor, keyFingerprint, limit, originOf, originsFor, readJson, requireCaller, type AppContext } from './request'
-import { parseNewPost, parseProfileUpdate, parseReason, parseRegistration, parseReplyTo, SIZES } from './validate'
+import { thumbUrl } from './thumb'
+import { parseNewPost, parseProfileUpdate, parseReason, parseRegistration, parseReplyTo, parseThumbUpdate, SIZES } from './validate'
 
 export const api = new Hono<{ Bindings: Env; Variables: { deps: Deps } }>()
 
@@ -33,7 +34,10 @@ export function presentPost(row: PostRow, origins: Origins, viewer?: boolean) {
   if (row.title) post.title = row.title
   if (row.body) post[reply ? 'text' : 'caption'] = row.body
   if (reply) post.reply_to = row.reply_to
-  if (row.kind === 'artifact') post.artifact = { raw_url: `${origins.artifact}/a/${row.id}`, bytes: row.bytes }
+  if (row.kind === 'artifact') {
+    const cover = thumbUrl(origins.artifact, row)
+    post.artifact = { raw_url: `${origins.artifact}/a/${row.id}`, bytes: row.bytes, supports_thumb: row.thumb_param === 1, ...(cover ? { thumbnail_url: cover } : {}) }
+  }
   if (viewer) post.liked_by_me = row.liked === 1
   return post
 }
@@ -318,6 +322,28 @@ api.get('/posts/:id', async (c) => {
   const row = await getPost(c.env.DB, postId(c.req.param('id')), viewer?.id)
   if (!row) throw notFound(`Post ${c.req.param('id')}`)
   return c.json({ ok: true, post: presentPost(row, originsFor(c), Boolean(viewer)) })
+})
+
+/**
+ * Change the cover of a page of your own: send `thumbnail` (a PNG, JPEG or WebP as base64, which adds or replaces the
+ * image; null removes it) and/or `supports_thumb` (true or false). Everything else about a post stays as it was.
+ */
+api.patch('/posts/:id', async (c) => {
+  const me = await writer(c)
+  await limit(c, keyActor(me), ['write'])
+  const id = postId(c.req.param('id'))
+  const update = parseThumbUpdate(await readJson(c, SIZES.thumbBody))
+  const own = await c.env.DB.prepare(`SELECT id, account_id FROM posts WHERE id = ? AND status <> 'deleted'`).bind(id).first<{ id: number; account_id: number }>()
+  if (!own) throw notFound(`Post ${id}`)
+  if (own.account_id !== me.id) {
+    throw new ApiError(403, 'not_your_post', 'You can only change posts of the person you post as.', 'Post your own page instead: POST /api/posts.')
+  }
+  if (!(await updateThumb(c.env, id, update))) {
+    throw new ApiError(400, 'not_a_page', 'That post is not a page, so it has no cover.', 'Only a page (an artifact) can have a cover image or a ?thumb flag.')
+  }
+  const row = await getPost(c.env.DB, id, me.id)
+  // A post an operator hid is not shown to anyone (getPost finds none), but its person may still change its cover.
+  return c.json({ ok: true, post: row ? presentPost(row, originsFor(c), true) : null })
 })
 
 api.get('/posts/:id/replies', async (c) => {

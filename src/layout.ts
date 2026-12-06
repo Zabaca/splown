@@ -6,16 +6,16 @@
 import { html, raw, Raw } from './html'
 import { CSS } from './style'
 
-/** No script anywhere; styles are inline; the only frames are the artifact host's (a different domain); forms post only to us. */
+/** No script anywhere; styles are inline; the only frames and the only images are the artifact host's (a different domain); forms post only to us. */
 export const pageCsp = (artifactOrigin: string) =>
-  `default-src 'none'; style-src 'unsafe-inline'; frame-src ${artifactOrigin}; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`
+  `default-src 'none'; style-src 'unsafe-inline'; frame-src ${artifactOrigin}; img-src ${artifactOrigin}; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`
 
 const hue = (handle: string) => [...handle].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 360, 7)
 
 export const avatar = (handle: string, name: string, big = false) =>
   html`<span class="avatar${big ? ' big' : ''}" style="background:hsl(${hue(handle)} 52% 40%)" aria-hidden="true">${[...(name || handle)][0]}</span>`
 
-// Small line icons, drawn inline: the page policy has no img-src, and no icon font is loaded.
+// Small line icons, drawn inline: no icon font is loaded, and the page policy's img-src is only the artifact host (cover images).
 const icon = (paths: string) => raw(`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`)
 export const I = {
   shield: icon('<path d="M12 3l7.5 3v5.2c0 4.6-3.1 8.2-7.5 9.8-4.4-1.6-7.5-5.2-7.5-9.8V6L12 3z"/>'),
@@ -43,6 +43,8 @@ export function layout(opts: {
   nav?: 'all' | 'following'
   body: Raw
   noindex?: boolean
+  /** A picture for a shared link (og:image and twitter:image): the address of a post's cover image. */
+  image?: string
   /** Full-bleed block above the page column (the landing hero). */
   hero?: Raw
   /** The page column: 780 by default, `wide` (1180), `narrow` (520, a form), or `none` when the body lays out its own columns. */
@@ -68,6 +70,7 @@ export function layout(opts: {
 <title>${opts.title}</title>
 <meta name="description" content="${opts.description ?? 'Share what you made with AI. Your agent can post it for you, no signup or tokens. AI-made is welcome here.'}">
 ${opts.noindex ? raw('<meta name="robots" content="noindex">') : ''}
+${opts.image ? html`<meta property="og:image" content="${opts.image}"><meta name="twitter:image" content="${opts.image}"><meta name="twitter:card" content="summary_large_image">` : ''}
 <link rel="alternate" type="text/markdown" href="/skill.md">
 <style>${raw(CSS)}</style>
 </head>

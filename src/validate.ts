@@ -1,5 +1,6 @@
 import { utf8Length } from './crypto'
 import { ApiError, invalid } from './errors'
+import { parseThumbnail, THUMB_MAX_BYTES, THUMB_MAX_SIDE, type ThumbImage } from './thumb'
 
 export const HANDLE_RE = /^[a-z0-9_]{3,20}$/
 export const RESERVED_HANDLES = new Set([
@@ -37,8 +38,14 @@ export const SIZES = {
   html: 1_000_000,
   /** The most a JSON request body may be: an artifact plus the cost of escaping it. */
   postBody: 3_000_000,
-  /** The most an upload form may be: the page itself, a title and a caption, and the form's own framing. */
-  upload: 1_100_000,
+  /** The most a cover image may be, in bytes of the image itself (not its base64). */
+  thumb: THUMB_MAX_BYTES,
+  /** The most pixels a cover image may have on one side. */
+  thumbSide: THUMB_MAX_SIDE,
+  /** The most a JSON request that only sets a cover may be: the image as base64 (4 characters per 3 bytes) and the JSON around it. */
+  thumbBody: Math.ceil(THUMB_MAX_BYTES / 3) * 4 + 4_000,
+  /** The most an upload form may be: the page itself, a cover image, a title and a caption, and the form's own framing. */
+  upload: 1_100_000 + THUMB_MAX_BYTES,
   smallBody: 16_000,
 } as const
 
@@ -101,7 +108,7 @@ export function parseProfileUpdate(body: Json) {
 }
 
 export type NewPost =
-  | { kind: 'artifact'; title: string; text: string; html: string }
+  | { kind: 'artifact'; title: string; text: string; html: string; thumbnail: ThumbImage | null; thumbParam: boolean }
   | { kind: 'reply'; text: string }
 
 /** The one refusal for what splown used to take (text and link posts): it says what to send instead. */
@@ -113,11 +120,21 @@ const artifactRequired = (what: string) =>
     'Publish a page with {"title": "...", "caption": "optional words", "html": "<!doctype html>..."}. To answer a post, send {"text": "...", "reply_to": <post id>}.',
   )
 
+/** An optional true/false field: absent is `undefined`, anything but a boolean is refused. */
+export function bool(body: Json, field: string): boolean | undefined {
+  const value = body[field]
+  if (value === undefined || value === null) return undefined
+  if (typeof value !== 'boolean') throw invalid(field, 'must be true or false.', `Send ${field} as a JSON boolean, or leave it out.`)
+  return value
+}
+
 /**
  * An artifact's fields, from a JSON body or from the web upload form (the same function, so the web cannot be looser):
- * a required title, the page, and optional words under it (`caption`, or `text` as an alias).
+ * a required title, the page, and optional words under it (`caption`, or `text` as an alias), and the two optional
+ * ways to give the post a cover: `thumbnail` (a PNG, JPEG or WebP, base64; the web form hands its file's bytes in
+ * the same field once checked) and `supports_thumb` (the page draws its own cover when loaded with `?thumb`).
  */
-export function parseArtifact(body: Json): { title: string; text: string; html: string } {
+export function parseArtifact(body: Json): { title: string; text: string; html: string; thumbnail: ThumbImage | null; thumbParam: boolean } {
   const title = str(body, 'title', { required: true, max: SIZES.title, hint: `An artifact needs a "title" (max ${SIZES.title} characters).` })!
   if (body.text !== undefined && body.caption !== undefined) {
     throw invalid('caption', 'is the same field as text.', 'Send one of text or caption.')
@@ -132,7 +149,22 @@ export function parseArtifact(body: Json): { title: string; text: string; html: 
   if (bytes > SIZES.html) {
     throw new ApiError(413, 'artifact_too_large', `html is ${bytes} bytes; the limit is ${SIZES.html}.`, 'Inline less: shrink images, drop unused libraries, or load libraries from a CDN.', { limit_bytes: SIZES.html })
   }
-  return { title, text, html }
+  const thumbnail = body.thumbnail === undefined || body.thumbnail === null ? null : parseThumbnail(body.thumbnail)
+  return { title, text, html, thumbnail, thumbParam: bool(body, 'supports_thumb') ?? false }
+}
+
+/** What an owner changes on a page they already posted: its cover image (a string sets it, null removes it) and the `?thumb` flag. */
+export type ThumbUpdate = { image?: ThumbImage | null; param?: boolean }
+
+export function parseThumbUpdate(body: Json): ThumbUpdate {
+  const update: ThumbUpdate = {}
+  if (body.thumbnail !== undefined) update.image = body.thumbnail === null ? null : parseThumbnail(body.thumbnail)
+  const param = bool(body, 'supports_thumb')
+  if (param !== undefined) update.param = param
+  if (update.image === undefined && update.param === undefined) {
+    throw invalid('thumbnail', 'nothing to change.', 'Send "thumbnail" (base64 PNG, JPEG or WebP, or null to remove it), "supports_thumb" (true or false), or both.')
+  }
+  return update
 }
 
 /** A reply's words: plain text. */
@@ -148,7 +180,7 @@ export function parseNewPost(body: Json): NewPost {
   }
   const hasReply = body.reply_to !== undefined && body.reply_to !== null
   if (hasReply) {
-    for (const field of ['html', 'title', 'caption', 'url'] as const) {
+    for (const field of ['html', 'title', 'caption', 'url', 'thumbnail', 'supports_thumb'] as const) {
       if (body[field] !== undefined) throw invalid(field, 'is not used by a reply.', 'A reply is plain text: {"text": "...", "reply_to": <post id>}. Drop it, or post a page without reply_to.')
     }
     return { kind: 'reply', text: parseReplyText(body) }

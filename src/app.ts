@@ -25,17 +25,19 @@ export function createApp(deps: Partial<Deps> = {}) {
   })
 
   // Which door a request came through decides what it may reach. The artifact host (the Worker's workers.dev
-  // address, a different registrable domain) answers ONLY the raw artifact route; the app host answers everything
-  // but that route. A host that is not the artifact host is treated as the app, so a misrouted name fails safe.
+  // address, a different registrable domain) answers ONLY the raw artifact route and the cover images (`/t/<id>/<object>`);
+  // the app host answers everything but those. A host that is not the artifact host is treated as the app, so a
+  // misrouted name fails safe.
   app.use('*', async (c, next) => {
     const artifactHost = new URL(originsOf(c.env).artifact).host
     const onArtifactHost = hostOf(c.req.raw) === artifactHost
-    const isArtifactPath = /^\/a\/[^/]+$/.test(c.req.path)
+    const isArtifactPath = /^\/a\/[^/]+$/.test(c.req.path) || /^\/t\/[^/]+\/[^/]+$/.test(c.req.path)
     const quiet = { 'content-type': 'text/plain; charset=utf-8', 'x-robots-tag': 'noindex, nofollow', 'cache-control': 'no-store' }
     if (onArtifactHost) {
-      if (c.req.path === '/robots.txt') return c.body('User-agent: *\nDisallow: /\n', 200, { ...quiet, 'cache-control': 'public, max-age=3600' })
+      // Pages stay off search engines. Cover images are allowed, so a link preview (which fetches og:image) can load one.
+      if (c.req.path === '/robots.txt') return c.body('User-agent: *\nAllow: /t/\nDisallow: /\n', 200, { ...quiet, 'cache-control': 'public, max-age=3600' })
       if (!isArtifactPath || (c.req.method !== 'GET' && c.req.method !== 'HEAD')) return c.body('Not found.\n', 404, quiet)
-    } else if (c.req.path.startsWith('/a/')) {
+    } else if (c.req.path.startsWith('/a/') || c.req.path.startsWith('/t/')) {
       return c.body('Not found.\n', 404, quiet)
     }
     await next()
