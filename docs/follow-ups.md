@@ -13,6 +13,14 @@ Review findings and known gaps not yet fixed, newest review first. A fix removes
 
   An empty `result` means it is gone, and its DNS record with it (a custom domain owns its record). If it lists `feed.zabaca.com`, delete it by its `id` (`DELETE .../workers/domains/<id>`), then, with a token that has DNS edit on zabaca.com, look up the zone and delete any `feed.zabaca.com` record still listed (`/zones?name=zabaca.com`, then `/zones/$ZONE/dns_records?name=feed.zabaca.com`). The Advanced Certificate left behind is harmless. Nothing else of zabaca.com is touched: MX and SPF at the apex stay Google's.
 
+## From the Home build (2026-12-06, ADR 0012)
+
+- Home's order moves as its own screens are sent, so "More pages" can repeat or skip a card. Fixing it means carrying the first screen's order to the next request.
+- `/following` and the check-in's `following_posts` still walk every top-level page looking for followed people's (`posts_by_parent`); Home's window starts from the follows instead (`FOLLOWED` in `src/home.ts`), and they could too.
+- A person confirming their address does not recount the pages they liked earlier; it heals at the next act on each page.
+- Opens are not counted per reason, since no reason is kept; the option's "open rate per reason line" cannot be read.
+- `home.view` counts every screen of Home sent, including later ones (`?at=`), and a signed-in person's own pages are not counted as showings.
+
 ## Artifacts
 
 - **A dedicated artifact domain**, so the address does not say `feed` or `workers.dev` (ADR 0002 says what the change is).

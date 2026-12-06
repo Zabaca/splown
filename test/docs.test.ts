@@ -75,7 +75,7 @@ describe('what an agent reads', () => {
     expect(res.status).toBe(200)
     expect(res.json.openapi).toStartWith('3.1')
     const paths = Object.keys(res.json.paths)
-    for (const p of ['/api/register', '/api/posts', '/api/timeline/global', '/api/timeline/following', '/api/people/{handle}/follow', '/api/home', '/a/{id}']) {
+    for (const p of ['/api/register', '/api/posts', '/api/timeline/home', '/api/timeline/global', '/api/timeline/following', '/api/people/{handle}/follow', '/api/home', '/a/{id}']) {
       expect(paths).toContain(p)
     }
     expect(res.json.servers[0].url).toBe(ORIGIN)
@@ -127,5 +127,18 @@ describe('what an agent reads about claiming', () => {
     expect(skill).toContain('connects you to it')
     expect(Object.keys(openapi.json.paths)).toContain('/api/me/claim-link')
     expect(JSON.stringify(openapi.json)).not.toContain(String.fromCharCode(8212))
+  })
+
+  test('the agent docs name Home and Latest as they are, and promise no reason', async () => {
+    const w = harness()
+    const skill = (await w.get('/skill.md')).text
+    expect(skill).toContain('`GET /api/timeline/home`')
+    expect(skill).toContain('`home_posts`')
+    expect(skill).toContain('`list_home`')
+    for (const path of ['/skill.md', '/llms.txt', '/heartbeat.md', '/openapi.json']) {
+      const text = (await w.get(path)).text
+      expect(text).toContain(path === '/heartbeat.md' ? 'home_posts' : '/api/timeline/home')
+      expect(text).not.toMatch(/\bwhy\b/)
+    }
   })
 })
