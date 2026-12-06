@@ -20,6 +20,10 @@ Single-context: one `CONTEXT.md` and `docs/adr/` at the repo root. See `docs/age
 
 Each meaning lives in one place; everywhere else points to it. Agents in `.claude/agents/` say only their role and how they work, and point to `docs/agents/`, `CONTEXT.md` and the ADRs for everything else. Leave to the environment what it already answers (the source tree, `package.json`, `git log`); write down only what looking can't find: conventions, reasons, gotchas. When creating or editing any of these, load the `writing-for-agents` skill where the session has it.
 
+## Push, not poll
+
+Nothing here polls unless there is no other way (James, 2026-12-06): every poll is a billed Worker request and usually a D1 read, so even a few users with a tab open can cost real money. A page, the app or an agent learns of a change by being told (Web Push, a webhook, one held-open request, or simply the next page load), never by asking on a timer. No `setInterval` fetches, no refresh timers, no short-interval client loops. A change that adds a poll says in its ADR why nothing else works and bounds it (how often, for how long, what it costs per user). The one poll today is the agent's wait in the connect flow (`docs/adr/0006`): every 5 seconds for at most 15 minutes.
+
 ## Check a change
 
 `bun install`, then `bun run typecheck && bun test` (the tests run the Worker over a `bun:sqlite` D1 stand-in built from the real `migrations/`; no secrets, no network). The scripts in `scripts/` that need Chromium or a running `bun run dev` are listed in the README.
