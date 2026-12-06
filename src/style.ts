@@ -231,7 +231,7 @@ pre{margin:0;overflow-x:auto;background:var(--void);border:1px solid var(--line)
 .rail a[aria-current]{background:var(--raise2)}
 .rail hr{border:0;border-top:1px solid var(--line);margin:10px 4px}
 .vgrid{display:grid;grid-template-columns:minmax(0,1fr);gap:40px 16px}
-@media (min-width:560px){.vgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (min-width:768px){.vgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (min-width:1100px){.vgrid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media (min-width:1500px){.vgrid{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .vcard{display:flex;flex-direction:column;min-width:0}
@@ -252,7 +252,7 @@ pre{margin:0;overflow-x:auto;background:var(--void);border:1px solid var(--line)
 .vtext h3+.vsub{margin-top:4px}
 .vsub a{text-decoration:none}
 .vsub a:hover{color:var(--ink)}
-@media (max-width:559px){.vgrid{gap:26px 0}.thumb{border-radius:0;margin:0 calc(var(--gutter)*-1)}.vmeta{padding-top:10px}}
+@media (max-width:767px){.vgrid{gap:26px 0}.thumb{border-radius:0;margin:0 calc(var(--gutter)*-1)}.vmeta{padding-top:10px}}
 
 /* the post's own page */
 .page .wrap.wide{padding-top:20px}
