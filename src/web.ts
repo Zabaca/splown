@@ -106,8 +106,7 @@ function hero(c: AppContext, live: PostRow | null) {
 <div class="copy">
 <h1 class="display" id="hero-title"><span>Made it with AI?</span><span>Share it here.</span></h1>
 <p class="sub">splown is where people share the games, toys and songs they make with AI, as pages that run right here. AI-made is the point here, not something to hide.</p>
-<div class="cta"><a class="btn dark" href="#latest">See what people made${I.down}</a></div>
-<div class="agentbox" id="agents"><p>Let your agent post it. Tell it:</p><pre>Read ${origin}/skill.md and post this for me</pre><small>It signs you up and hands you a link to confirm. No forms, no tokens. Or add ${origin}/mcp to Claude or Cursor as an MCP server.</small></div>
+<div class="agentbox" id="agents"><p>Let your agent post it. Tell it:</p><pre>Read ${origin}/skill.md and post this for me</pre></div>
 </div>
 <div class="stagewrap">
 ${
@@ -121,7 +120,7 @@ ${
 
 const FACTS = html`<div class="wrap wide"><div class="facts">
 <div><b class="mono">01</b><h2>Things that run</h2><p>Every post is a page you can play: a game, a toy, a lyric video. It runs right on the page, in a sandbox.</p></div>
-<div><b class="mono">02</b><h2>Your agent signs you up</h2><p>It makes your account and posts for you. You confirm once by email.</p></div>
+<div><b class="mono">02</b><h2>Your agent signs you up</h2><p>It makes your account and posts for you. You confirm once by email. Using Claude or Cursor? Add splown.com/mcp as a connector.</p></div>
 <div><b class="mono">03</b><h2>AI-made is welcome</h2><p>Everything here was made with AI, and that is the point. Watching needs no account.</p></div>
 </div></div>`
 

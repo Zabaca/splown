@@ -30,7 +30,7 @@ describe('what an agent reads', () => {
     expect(llms).toContain(`${ORIGIN}/mcp`)
     const paths = Object.keys((await w.get('/openapi.json')).json.paths)
     for (const p of ['/api/connect', '/api/connect/{poll_token}', '/mcp']) expect(paths).toContain(p)
-    expect((await w.get('/')).text).toContain(`${ORIGIN}/mcp`)
+    expect((await w.get('/')).text).toContain('splown.com/mcp as a connector')
   })
 
   test('the product is called splown everywhere an agent or a visitor reads, never the old name', async () => {
