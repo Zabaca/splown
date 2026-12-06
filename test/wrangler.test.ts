@@ -20,7 +20,7 @@ test('the database is named only, so zbc creates and migrates it', () => {
 
 test('artifact bodies live in one R2 bucket, bound as ARTIFACTS and created by name before the deploy', () => {
   expect(config.r2_buckets).toEqual([{ binding: 'ARTIFACTS', bucket_name: 'feed-artifacts' }])
-  expect(read('../../infra/environments/production/feed.ts')).toContain("r2Buckets: ['feed-artifacts']")
+  expect(read('../packages/infra/environments/production/feed.ts')).toContain("r2Buckets: ['feed-artifacts']")
 })
 
 test('four edge rate limiters, with namespace ids of their own, and nothing else is bound', () => {
@@ -41,7 +41,7 @@ test('mail goes out through one send_email binding that allows only hello@splown
 })
 
 test('the zbc instance migrates the same database, asks for one secret (the push key) and no Access', () => {
-  const instance = read('../../infra/environments/production/feed.ts')
+  const instance = read('../packages/infra/environments/production/feed.ts')
   expect(instance).toContain("d1Databases: [{ name: 'feed-records' }]")
   expect(instance).toContain("workerSecrets: ['VAPID_PRIVATE_KEY']")
   expect(instance).not.toContain('workerVars')

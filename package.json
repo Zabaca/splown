@@ -1,11 +1,13 @@
 {
-  "name": "@ceo/feed",
+  "name": "splown",
   "private": true,
   "type": "module",
+  "packageManager": "bun@1.3.4",
+  "workspaces": ["packages/*"],
   "scripts": {
     "dev": "bun scripts/dev.ts",
     "migrate:remote": "wrangler d1 migrations apply feed-records --remote",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p packages/infra",
     "test": "bun test test/",
     "demo": "bun scripts/demo.ts",
     "shots": "bun scripts/shots.ts"
@@ -17,8 +19,10 @@
     "@cloudflare/workers-types": "^4.20260702.1",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@types/bun": "^1.3.14",
+    "@splown/infra": "workspace:*",
+    "@zabaca/zbc": "0.30.2",
     "playwright": "^1.61.1",
     "typescript": "^5.7.0",
-    "wrangler": "^4.112.0"
+    "wrangler": "4.112.0"
   }
 }

@@ -1,0 +1,14 @@
+node_modules
+.turbo
+dist
+.wrangler
+out
+.env
+.env.*
+.dev.vars
+*.dec.yaml
+.DS_Store
+
+# Agent worktrees.
+.claude/worktrees/
+.claude/settings.local.json

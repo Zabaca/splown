@@ -1,0 +1,11 @@
+# Recipients, with attribution: an age public key carries no identity.
+#
+#   age1mkwj9hh...  James's Mac Studio, the machine this repo deploys from (created 2026-06-23).
+#                   The Mac's first identity (2026-03-10) was retired on 2026-11-10 because it had
+#                   been shared with a second person; it must never be a recipient here.
+#
+# Adding a key does NOT re-encrypt anything. Someone who can already decrypt runs
+# `sops updatekeys packages/infra/environments/production/secrets.yaml` and commits the result.
+creation_rules:
+  - age: >-
+      age1mkwj9hhvaer3ks5rd0ujzvmzwq56vdwlzruy2pld4zm6r73jl40qg4p343
