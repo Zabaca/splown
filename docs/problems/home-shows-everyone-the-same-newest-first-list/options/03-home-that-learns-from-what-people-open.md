@@ -2,7 +2,7 @@
 problem: home-shows-everyone-the-same-newest-first-list
 title: Home that learns from what people open
 summary: Option 02, plus splown starts recording reading. Each page gets totals of how often it was shown and opened, and each signed-in person gets a private record of what they were shown and opened. Open rate enters the standing, pages a person has opened or passed over several times sink for them, and every new page is guaranteed a set number of showings.
-status: proposed
+status: accepted
 ---
 
 ## Solution
@@ -50,3 +50,11 @@ status: proposed
 ## Further Notes
 
 About 2 to 3 hours of agent time on top of option 02, plus a review round. Choices that are James's: all of option 02's, plus whether splown may keep a private per-person record of what was opened, for how long, and whether open counts are shown publicly.
+
+## Accepted, with one change (James, 2026-12-06)
+
+His words: "option 3 now but do not show reason. unnecessary". So this option is built now, including everything it takes from options 01 and 02, with no reason shown anywhere: no reason line under a card, and no `why` field in the API or MCP answers. Wherever this file or option 02 says a card says why, that part is dropped; a reason may still be computed inside the ranking and counted in the totals, never shown.
+
+He answered nothing else, so the planner's recommended defaults stand until he says otherwise: the default feed is called Home; Latest is a tab; one like is worth about half a day at the top and a cover gets a small lift; daily totals are counted; the per-person record of what was opened is kept 90 days.
+
+The standing rule "Push, not poll" binds this build: what was shown and what was opened is recorded by the server as it answers the page or the API read, never by the page reporting back.
