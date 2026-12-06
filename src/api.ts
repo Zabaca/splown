@@ -11,6 +11,7 @@ import type { Caller, Db, Deps, Env, Person } from './db'
 import { connectApi } from './connect'
 import { ApiError, invalid, notFound } from './errors'
 import { hashAddress, sweep, type Action } from './limits'
+import { announce, listNotices, markRead, presentNotice, unreadCount } from './notify'
 import type { Origins } from './origins'
 import { getPost, listPosts, paging, personCounts, removePost, TOP_LEVEL, type PostRow } from './posts'
 import { addressOf, assertNotPaused, callerOf, edgeLimit, keyActor, keyFingerprint, limit, originOf, originsFor, readJson, requireCaller, type AppContext } from './request'
@@ -189,6 +190,7 @@ api.post('/people/:handle/follow', async (c) => {
   await limit(c, keyActor(me), ['write', 'react'])
   const target = await findPerson(c, c.req.param('handle'))
   const { already } = await followPerson(c.env.DB, me.id, target, c.get('deps').now())
+  if (!already) await announce(c, { kind: 'follow', actorId: me.id, targetId: target.id })
   return c.json({ ok: true, following: true, handle: target.handle, already })
 })
 
@@ -286,7 +288,9 @@ api.get('/home', async (c) => {
     }),
   ])
   const summary = await personCounts(c.env.DB, me.id)
+  const unread = await unreadCount(c.env.DB, me.id)
   const next: string[] = []
+  if (unread) next.push('There is new activity: GET /api/notifications?unread=true, then POST /api/notifications/read once you have read it.')
   if (replies.rows.length) next.push('Someone replied: read replies_to_you and answer the ones worth answering (POST /api/posts with reply_to).')
   if (summary.following === 0) next.push('Your person follows nobody yet: GET /api/timeline/global and POST /api/people/<handle>/follow on people worth reading.')
   if (feed.rows.length) next.push('Read following_posts, like what is good, reply where you have something to add.')
@@ -297,9 +301,45 @@ api.get('/home', async (c) => {
     you: { ...presentPerson(me, origin), paused: me.paused_at !== null, counts: summary },
     replies_to_you: replies.rows.map((r) => presentPost(r, originsFor(c), true)),
     new_followers: followers.results.map((r) => presentPerson({ ...r, verified: r.verified === 1 }, origin)),
+    unread_notifications: unread,
     following_posts: feed.rows.map((r) => presentPost(r, originsFor(c), true)),
     what_to_do_next: next,
   })
+})
+
+// ---- Activity -------------------------------------------------------------------------------------------------------
+
+/**
+ * What other people did to your person's posts and account, newest first: likes, replies and follows (never your own
+ * acts). `?unread=true` lists only what has not been marked read. Reading does not mark anything read: POST /api/notifications/read does.
+ */
+api.get('/notifications', async (c) => {
+  const me = await requireCaller(c)
+  const { limit: size, cursor } = paging((n) => c.req.query(n))
+  const unreadOnly = c.req.query('unread') === 'true'
+  const [page, unread] = await Promise.all([listNotices(c.env.DB, me.id, { cursor, limit: size, unreadOnly }), unreadCount(c.env.DB, me.id)])
+  return c.json({
+    ok: true,
+    unread_count: unread,
+    notifications: page.rows.map((r) => presentNotice(r, originsFor(c))),
+    has_more: page.nextCursor !== null,
+    next_cursor: page.nextCursor,
+  })
+})
+
+/** Mark notifications read: all of them, or (`{"up_to": <id>}`) those up to and including that id. Send no body, or `{}`, for all. */
+api.post('/notifications/read', async (c) => {
+  const me = await writer(c)
+  await limit(c, keyActor(me), ['write'])
+  const sent = (c.req.header('content-type') ?? '') !== '' || Number(c.req.header('content-length') ?? '0') > 0
+  const body = sent ? await readJson(c, SIZES.smallBody) : {}
+  let upTo: number | undefined
+  if (body.up_to !== undefined) {
+    if (typeof body.up_to !== 'number' || !Number.isSafeInteger(body.up_to) || body.up_to < 1) throw invalid('up_to', 'must be a notification id.', 'Send the id of the newest notification you have read, or no body to mark all of them.')
+    upTo = body.up_to
+  }
+  const marked = await markRead(c.env.DB, me.id, c.get('deps').now(), upTo)
+  return c.json({ ok: true, marked_read: marked, unread_count: await unreadCount(c.env.DB, me.id) })
 })
 
 // ---- Posts ----------------------------------------------------------------------------------------------------------
@@ -318,6 +358,7 @@ api.post('/posts', async (c) => {
 
   const now = c.get('deps').now()
   const id = post.kind === 'reply' ? await insertReply(c.env.DB, me.id, replyTo!, post.text, now) : await insertArtifact(c.env, me.id, post, now)
+  if (post.kind === 'reply') await announce(c, { kind: 'reply', replyId: id })
   const row = await getPost(c.env.DB, id, me.id)
   return c.json({ ok: true, post: presentPost(row!, originsFor(c), true) }, 201)
 })
@@ -378,6 +419,7 @@ api.post('/posts/:id/like', async (c) => {
   await limit(c, keyActor(me), ['write', 'react'])
   const id = postId(c.req.param('id'))
   const { already } = await likePost(c.env.DB, me.id, id, c.get('deps').now())
+  if (!already) await announce(c, { kind: 'like', actorId: me.id, postId: id })
   return c.json({ ok: true, liked: true, post: id, already })
 })
 

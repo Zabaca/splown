@@ -183,7 +183,7 @@ describe('the pages that show an artifact', () => {
     expect(post.text).toContain('<meta name="robots" content="noindex">')
   })
 
-  test('every page carries a policy with no script source, and frames only the artifact host', async () => {
+  test('every page carries a policy that allows script from this origin only, and frames only the artifact host', async () => {
     const { w, id } = await withArtifact()
     for (const path of ['/', `/p/${id}`, `/p/${id}/full`, `/p/${id}/report`, '/@maker', '/nope']) {
       const res = await w.get(path)
@@ -192,9 +192,11 @@ describe('the pages that show an artifact', () => {
       expect(csp).toContain("default-src 'none'")
       expect(csp).toContain(`frame-src ${ARTIFACT_ORIGIN};`)
       expect(csp).not.toContain("frame-src 'self'")
-      expect(csp).not.toContain('script-src')
+      // Script from this origin only: never inline, never another host (the one file is /app.js, src/pwa.ts).
+      expect(csp).toContain("script-src 'self';")
+      expect(csp).not.toMatch(/unsafe-eval|script-src[^;]*(unsafe|https?:)/)
       expect(csp).toContain("frame-ancestors 'none'")
-      expect(res.text.toLowerCase()).not.toContain('<script')
+      expect(res.text.toLowerCase().replace('<script src="/app.js" defer></script>', '')).not.toContain('<script')
     }
   })
 

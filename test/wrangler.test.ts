@@ -40,9 +40,16 @@ test('mail goes out through one send_email binding that allows only hello@splown
   expect(config.secrets).toBeUndefined()
 })
 
-test('the zbc instance migrates the same database and asks for no secret and no Access', () => {
+test('the zbc instance migrates the same database, asks for one secret (the push key) and no Access', () => {
   const instance = read('../../infra/environments/production/feed.ts')
   expect(instance).toContain("d1Databases: [{ name: 'feed-records' }]")
-  expect(instance).not.toContain('workerSecrets')
+  expect(instance).toContain("workerSecrets: ['VAPID_PRIVATE_KEY']")
+  expect(instance).not.toContain('workerVars')
   expect(instance).not.toMatch(/\baccess:\s*\{/)
+})
+
+test('the push key is a Worker secret and never a var in wrangler.jsonc; only the contact for the push services is', () => {
+  expect(config.vars.VAPID_SUBJECT).toBe('mailto:hello@splown.com')
+  expect(Object.keys(config.vars).filter((k) => /VAPID/.test(k))).toEqual(['VAPID_SUBJECT'])
+  expect(read('../wrangler.jsonc')).not.toMatch(/"VAPID_PRIVATE_KEY"\s*:/)
 })

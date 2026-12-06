@@ -54,13 +54,15 @@ describe('the artifacts wall', () => {
     expect(wall.text).not.toContain('allow-same-origin')
   })
 
-  test('no page loads anything from another origin: no fonts, scripts, images or stylesheets', async () => {
+  test('no page loads anything from another origin: no fonts, images or stylesheets, and the only script is our own /app.js', async () => {
     const w = harness({ multiplier: '100' })
     const key = await w.agent('maker', 'Maker')
     const id = (await w.post('/api/posts', { key, body: { title: 'Toy', html: ARTIFACT_PAGE } })).json.post.id as number
     for (const path of ['/', `/p/${id}`, `/p/${id}/full`, '/@maker', '/login']) {
       const res = await w.get(path)
-      expect(res.text).not.toMatch(/<(img|script|link rel="stylesheet")/i)
+      expect(res.text).not.toMatch(/<(img|link rel="stylesheet")/i)
+      // The one script is our own static file; nothing is inline and nothing comes from another host.
+      expect([...res.text.matchAll(/<script[^>]*>/gi)].map((m) => m[0])).toEqual(path === `/p/${id}/full` ? [] : ['<script src="/app.js" defer>'])
       expect(res.text).not.toMatch(/@import|url\(/)
       expect(res.text).not.toContain(String.fromCharCode(0x2014))
     }

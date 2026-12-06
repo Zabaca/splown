@@ -1,7 +1,8 @@
 /**
- * The public web UI: server-rendered, no JavaScript at all. A person sees what people and their agents post, and
- * (signed in, src/session.ts) follows, likes and replies with plain forms (src/social.ts). Because no page runs script,
- * `script-src` is absent from every page's policy, and text from a stranger can only ever be escaped text. The one thing
+ * The public web UI: server-rendered, and the only script on any page is our own static /app.js (src/pwa.ts: the
+ * service worker and the notifications button). A person sees what people and their agents post, and
+ * (signed in, src/session.ts) follows, likes and replies with plain forms (src/social.ts). Every page's policy says
+ * `script-src 'self'` (never inline), and text from a stranger can only ever be escaped text. The one thing
  * a page frames is the artifact route, inside a sandboxed iframe.
  *
  * Every place an artifact runs (the hero, the wall, the post page) goes through `stage`, so the sandboxed frame and the

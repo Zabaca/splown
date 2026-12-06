@@ -48,6 +48,10 @@
     "APP_ORIGIN": "https://splown.com",
     "ARTIFACT_ORIGIN": "https://feed.james-99a.workers.dev",
     // The landing hero plays this post (James, 2026-12-06: Borrowed My Bowl, kept until he decides what belongs there).
-    "HERO_POST_ID": "22"
+    "HERO_POST_ID": "22",
+    // Who the browsers' push services may contact about this sender (RFC 8292 `sub`). The signing key itself is the Worker
+    // secret VAPID_PRIVATE_KEY (a P-256 JWK from `bun scripts/make-vapid-key.ts`, put in production sops and pushed by
+    // packages/infra/environments/production/feed.ts); without it push is off and the activity page does not offer it.
+    "VAPID_SUBJECT": "mailto:hello@splown.com"
   }
 }

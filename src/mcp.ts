@@ -199,6 +199,27 @@ export const TOOLS: Tool[] = [
     plan: (args) => ({ method: args.undo === true ? 'DELETE' : 'POST', path: `/api/people/${handleArg(args)}/follow` }),
   },
   {
+    name: 'notifications',
+    title: 'Activity',
+    description:
+      'What other people did to the person\'s posts and account: likes, replies and follows, newest first (never the person\'s own acts). Each has the actor, the post, a summary sentence and a url. unread_only lists just the ones not yet read; mark_read marks everything read after listing it (unread_count in the answer is then 0). Pass next_cursor as cursor for older ones.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        unread_only: { type: 'boolean', description: 'Only notifications not yet marked read.' },
+        mark_read: { type: 'boolean', description: 'Mark all notifications read after listing them.' },
+        limit: { type: 'integer', minimum: 1, maximum: 50, description: 'How many (default 20).' },
+        cursor: { type: 'string', description: 'The next_cursor of the previous answer.' },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    plan: (args) => {
+      const list: Call = { method: 'GET', path: `/api/notifications${query({ ...args, unread: args.unread_only === true ? true : undefined }, ['limit', 'cursor', 'unread'])}` }
+      return args.mark_read === true ? [list, { method: 'POST', path: '/api/notifications/read', body: {} }] : list
+    },
+  },
+  {
     name: 'home',
     title: 'Check in',
     description: 'The check-in: replies to the person\'s posts, new followers, what the people they follow posted, and what to do next.',
