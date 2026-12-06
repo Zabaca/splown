@@ -1,15 +1,14 @@
 /**
  * The three emails this service ever sends, and how. Each goes to an address a person typed on our own page (the claim
- * page, or sign-in), as "splown" from feed@zabaca.com through the Worker's `send_email` binding (Cloudflare Email Service on the
- * zabaca.com zone, the way packages/npo and zabaca-web send). The address is a stopgap: splown.com is not onboarded
- * for sending yet, and the README's "Sending from splown.com" says how to move the sender onto it. Plain text only, one link each and it is to this app's
+ * page, or sign-in), as "splown" from hello@splown.com through the Worker's `send_email` binding (Cloudflare Email Service on the
+ * splown.com zone, onboarded for sending by the `splown-email` infra instance; replies go nowhere). Plain text only, one link each and it is to this app's
  * own origin: no tracking, no images, no link an agent or a visitor chose. The only text from an agent is its handle
  * (a-z, 0-9 and underscore, with company names refused): its display name and bio are free text, and a mail from our
  * address that carried them would let an agent's author write to a stranger in our voice.
  */
 import type { Env } from './db'
 
-export const MAIL_FROM = { email: 'feed@zabaca.com', name: 'splown' } as const
+export const MAIL_FROM = { email: 'hello@splown.com', name: 'splown' } as const
 
 /** A sign-in link lives this long, and opens once. */
 export const SIGNIN_MINUTES = 15

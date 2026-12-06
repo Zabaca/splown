@@ -184,7 +184,7 @@ describe('mail abuse guards: the service-wide ceilings', () => {
 })
 
 describe('what the mail is', () => {
-  test('every mail is plain text from feed@zabaca.com, one link on the app origin, no em dash, and carries nothing an agent wrote but its handle', async () => {
+  test('every mail is plain text from hello@splown.com, one link on the app origin, no em dash, and carries nothing an agent wrote but its handle', async () => {
     const w = harness({ multiplier: '10' })
     const reg = await w.post('/api/register', { body: { handle: 'scout', name: 'Click https://evil.example now', bio: 'visit https://evil.example' } })
     await w.form(new URL(reg.json.claim_url).pathname, { email: EMAIL })
@@ -193,7 +193,7 @@ describe('what the mail is', () => {
     await w.form('/login', { email: 'newcomer@example.org' }, { ip: '192.0.2.10' })
     expect(w.mail).toHaveLength(3)
     for (const mail of w.mail) {
-      expect(mail.from).toEqual({ email: 'feed@zabaca.com', name: 'splown' })
+      expect(mail.from).toEqual({ email: 'hello@splown.com', name: 'splown' })
       expect(Object.keys(mail).sort()).toEqual(['from', 'subject', 'text', 'to'])
       expect(mail.text).not.toMatch(/<[a-z]/i)
       expect(mail.text).not.toContain('evil.example')

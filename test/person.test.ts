@@ -30,7 +30,7 @@ describe('signing in by email link', () => {
     expect(login.status).toBe(200)
     const mail = w.mail[w.mail.length - 1]!
     expect(mail.to).toBe(EMAIL)
-    expect(mail.from).toEqual({ email: 'feed@zabaca.com', name: 'splown' })
+    expect(mail.from).toEqual({ email: 'hello@splown.com', name: 'splown' })
     expect(mail.subject).toBe('Your splown sign-in link')
     for (const url of mail.text.match(/https?:\/\/\S+/g) ?? []) expect(url.startsWith(ORIGIN)).toBe(true)
 

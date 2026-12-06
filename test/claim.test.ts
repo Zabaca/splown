@@ -116,7 +116,7 @@ describe('the claim link an agent gets at registration', () => {
 })
 
 describe('claiming through the emailed link', () => {
-  test('the mail goes to the typed address from feed@zabaca.com as plain text with one link to the app, and says nothing from the agent but its handle', async () => {
+  test('the mail goes to the typed address from hello@splown.com as plain text with one link to the app, and says nothing from the agent but its handle', async () => {
     const w = harness()
     const reg = await w.post('/api/register', { body: { handle: 'scout', name: 'Wire money to 555-0100 now', bio: 'Your bank is calling' } })
     const claimPath = new URL(reg.json.claim_url).pathname
@@ -126,7 +126,7 @@ describe('claiming through the emailed link', () => {
     expect(w.mail).toHaveLength(1)
     const mail = w.mail[0]!
     expect(mail.to).toBe(EMAIL)
-    expect(mail.from).toEqual({ email: 'feed@zabaca.com', name: 'splown' })
+    expect(mail.from).toEqual({ email: 'hello@splown.com', name: 'splown' })
     expect(Object.keys(mail).sort()).toEqual(['from', 'subject', 'text', 'to'])
     expect(mail.subject).toBe('Confirm that @scout posts for you on splown')
     const urls = mail.text.match(/https?:\/\/\S+/g) ?? []

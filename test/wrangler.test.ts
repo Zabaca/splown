@@ -35,8 +35,8 @@ test('four edge rate limiters, with namespace ids of their own, and nothing else
   }
 })
 
-test('mail goes out through one send_email binding that allows only feed@zabaca.com as sender, with no secret and no recipient list', () => {
-  expect(config.send_email).toEqual([{ name: 'EMAIL', allowed_sender_addresses: ['feed@zabaca.com'] }])
+test('mail goes out through one send_email binding that allows only hello@splown.com as sender, with no secret and no recipient list', () => {
+  expect(config.send_email).toEqual([{ name: 'EMAIL', allowed_sender_addresses: ['hello@splown.com'] }])
   expect(config.secrets).toBeUndefined()
 })
 
