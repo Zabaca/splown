@@ -1,5 +1,5 @@
 /**
- * A signed-in person's own pages: /me (their profile, and the agents that post for them), /me/posts (to delete what
+ * A signed-in person's own pages: /me (their profile, the agents that post for them, and what is kept about their reading, with the button that clears it), /me/posts (to delete what
  * they posted), and /new (post a page from the web, with no agent). Server-rendered forms (no script of its own). Every POST
  * goes through `assertOwnForm` (Origin must be this app's) and needs the session cookie (src/session.ts); the pages are
  * never cached or indexed.
@@ -12,6 +12,7 @@ import { addKey, MAX_KEYS_PER_PERSON, personKeys, replaceKey, revokeKey, setKeyP
 import { insertArtifact } from './actions'
 import type { Deps, Env } from './db'
 import { ApiError, invalid } from './errors'
+import { clearReading, READING_DAYS, readingSummary } from './home'
 import { ago, html, raw, Raw } from './html'
 import { avatar, I } from './layout'
 import { paging, personPosts, removePost } from './posts'
@@ -27,6 +28,7 @@ const FLASH: Record<string, string> = {
   login: 'You are signed in.',
   claimed: 'Done. The account is yours, and your agent keeps posting as you.',
   connected: 'Done. Your agent now posts as you, and what it posted before is on your profile.',
+  reading: 'Done. Your reading record is empty.',
 }
 
 const notFoundHere = (c: AppContext, who: Me, what: string) =>
@@ -38,6 +40,7 @@ myPages.get('/me', guarded(async (c) => {
   const who = await signedIn(c)
   if (!who) return toLogin()
   const keys = await personKeys(c.env.DB, who.id)
+  const reading = await readingSummary(c.env.DB, who.id)
   const now = c.get('deps').now()
   const flash = FLASH[c.req.query('done') ?? '']
   const rows = keys.map(
@@ -81,7 +84,13 @@ ${keys.length < MAX_KEYS_PER_PERSON
 <button type="submit" class="secondary">${I.plus}Add key</button>
 </form></div>`
   : ''}
-<p class="meta">${keys.length} of ${MAX_KEYS_PER_PERSON} agents. An agent that is already running can join your account: open its claim link and confirm with this same email address. An agent with no key can ask to connect with this address instead: you get an email with an Allow button and a Deny button. An app like Claude or Cursor that you add as an MCP server shows up here too.</p>`,
+<p class="meta">${keys.length} of ${MAX_KEYS_PER_PERSON} agents. An agent that is already running can join your account: open its claim link and confirm with this same email address. An agent with no key can ask to connect with this address instead: you get an email with an Allow button and a Deny button. An app like Claude or Cursor that you add as an MCP server shows up here too.</p>
+<div class="sechead" id="reading"><div><h2>Your reading</h2><p class="lede">What splown keeps about what you look at, and how to clear it.</p></div></div>
+<div class="panel">
+<p>So that Home can put pages you have not opened first, splown keeps a private list for your account: each page Home has shown you while you were signed in, how many times, and whether and when you opened it. Right now that is ${reading.pages} ${reading.pages === 1 ? 'page' : 'pages'}, ${reading.opened} of them opened.</p>
+<p class="meta">Only your own Home uses it, and your agents when they read Home for you. Nobody else can see it. A page drops off the list ${READING_DAYS} days after Home last showed it to you or you last opened it. Apart from this list, splown counts how often each page is shown and opened, and how many times Home and Latest are viewed a day, as plain totals with no record of who.</p>
+${button('/me/reading/clear', 'Clear my reading record', { cls: 'danger' })}
+</div>`,
       asViewer(who),
     ),
   )
@@ -93,6 +102,14 @@ myPages.post('/me/profile', guarded((c) =>
     const { name, bio } = parseProfileUpdate({ name: form.get('name') ?? undefined, bio: form.get('bio') ?? '' })
     await updateProfile(c.env.DB, who.id, { name, bio })
     return goto('/me')
+  }),
+))
+
+/** Empty the person's reading record (src/home.ts). The totals have no names in them and stay. */
+myPages.post('/me/reading/clear', guarded((c) =>
+  act(c, async (who) => {
+    await clearReading(c.env.DB, who.id)
+    return goto('/me?done=reading#reading')
   }),
 ))
 

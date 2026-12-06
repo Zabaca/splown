@@ -162,6 +162,7 @@ pre{margin:0;overflow-x:auto;background:var(--void);border:1px solid var(--line)
 .sechead{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:10px 20px;margin:40px 0 22px}
 .sechead h2{font-size:clamp(1.5rem,3.4vw,2rem);letter-spacing:-.04em;font-weight:800}
 .wrap>.sechead:first-child{margin-top:0}
+.sechead[id]{scroll-margin-top:76px}
 .tabs{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;font-size:14px;font-weight:600;margin:0 -4px}
 .tabs::-webkit-scrollbar{display:none}
 .tabs a{white-space:nowrap;padding:8px 14px;border-radius:999px;text-decoration:none;color:var(--muted);transition:background .15s,color .15s}

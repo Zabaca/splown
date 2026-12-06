@@ -326,6 +326,48 @@ describe('what the server records about reading', () => {
   })
 })
 
+describe('a person sees what is kept about their reading, and can clear it', () => {
+  test('/me says what is kept and how much, and the button empties their record and nobody else\'s', async () => {
+    const w = harness({ multiplier: '100' })
+    const maker = await w.agent('maker')
+    const a = await w.page(maker, 'one')
+    await w.page(maker, 'two')
+    const me = await w.person('me@example.org', 'mia')
+    const you = await w.person('you@example.org', 'you')
+    expect((await w.get('/me', { cookie: me.cookie })).text).toContain('Right now that is 0 pages, 0 of them opened.')
+    await w.get('/', { cookie: me.cookie })
+    await w.get('/', { cookie: you.cookie })
+    await w.get(`/p/${a}`, { cookie: me.cookie, headers: { referer: `${ORIGIN}/` } })
+    const page = (await w.get('/me', { cookie: me.cookie })).text
+    expect(page).toContain('Right now that is 2 pages, 1 of them opened.')
+    expect(page).toContain('90 days after')
+    expect(page).toContain('<form class="inline" method="post" action="/me/reading/clear"><button type="submit" class="danger">Clear my reading record</button></form>')
+    const totalsBefore = w.sql.query(`SELECT post_id, shown, opened FROM post_totals ORDER BY post_id`).all()
+    const done = await w.form('/me/reading/clear', {}, { cookie: me.cookie })
+    expect(done.status).toBe(303)
+    expect(done.headers.get('location')).toBe('/me?done=reading#reading')
+    expect(count(w, `SELECT COUNT(*) AS n FROM reading WHERE account_id = (SELECT id FROM accounts WHERE handle = 'mia')`)).toBe(0)
+    expect(count(w, `SELECT COUNT(*) AS n FROM reading WHERE account_id = (SELECT id FROM accounts WHERE handle = 'you')`)).toBe(2)
+    expect(w.sql.query(`SELECT post_id, shown, opened FROM post_totals ORDER BY post_id`).all()).toEqual(totalsBefore)
+    const after = (await w.get('/me?done=reading', { cookie: me.cookie })).text
+    expect(after).toContain('Your reading record is empty.')
+    expect(after).toContain('Right now that is 0 pages, 0 of them opened.')
+    // The page they opened is back on their Home's first screen.
+    expect(cards((await w.get('/', { cookie: me.cookie })).text)).toContain(a)
+  })
+
+  test('clearing needs their own session and their own form', async () => {
+    const w = harness({ multiplier: '100' })
+    const me = await w.person('me@example.org', 'mia')
+    const page = await w.page(await w.agent('maker'))
+    await w.get('/', { cookie: me.cookie })
+    expect((await w.form('/me/reading/clear', {})).headers.get('location')).toBe('/login')
+    expect((await w.call('POST', '/me/reading/clear', { cookie: me.cookie, form: {}, headers: { origin: 'https://elsewhere.example', 'sec-fetch-site': 'cross-site' } })).status).toBe(403)
+    expect((await w.get('/me/reading/clear', { cookie: me.cookie })).status).toBe(404)
+    expect(count(w, `SELECT COUNT(*) AS n FROM reading WHERE post_id = ${page}`)).toBe(1)
+  })
+})
+
 describe('Home for agents', () => {
   test('GET /api/timeline/home without a key is the visitor order, and pages by position', async () => {
     const w = harness({ multiplier: '1000' })
