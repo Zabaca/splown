@@ -16,6 +16,7 @@
 import { newApiKey, newToken, sha256Hex, TOKEN_SHAPE } from './crypto'
 import type { Db, Person } from './db'
 import { SIGNIN_MINUTES } from './mail'
+import { refreshStandingOf } from './standing'
 
 export const CLAIM_LINK_DAYS = 14
 export const SESSION_DAYS = 14
@@ -273,8 +274,12 @@ async function connectAgent(db: Db, from: number, into: number, now: number): Pr
     db.prepare(`DELETE FROM notifications WHERE actor_id = ?1 AND ${merged}`).bind(from, into),
     db.prepare(`DELETE FROM claim_links WHERE account_id = ?1 AND ${merged}`).bind(from, into),
     db.prepare(`DELETE FROM login_links WHERE account_id = ?1 AND ${merged}`).bind(from, into),
+    // An unclaimed account has no session and so no reading record; if one ever has, it goes with the account.
+    db.prepare(`DELETE FROM reading WHERE account_id = ?1 AND ${merged}`).bind(from, into),
   ])
   if ((first?.meta?.changes ?? 0) === 1) {
+    // Pages and likes changed hands, so whose like counts on which page changed too (src/standing.ts).
+    await refreshStandingOf(db, into)
     const person = await db.prepare(`SELECT handle FROM accounts WHERE id = ?`).bind(into).first<{ handle: string }>()
     return { ok: true, personId: into, handle: person!.handle, kind: 'connected' }
   }

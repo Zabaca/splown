@@ -10,8 +10,12 @@
  * (`thumbnail`), which never takes a click itself: the whole picture is a link to the post.
  *
  * `/` is two pages. A visitor with no session who has not dismissed it sees the splash alone (full window, a way in for
- * people who make things and one for their agents, a real page running); anyone else sees the feed. Dismissing is a form
- * post (no script needed) that sets one first-party cookie; /app.js does the same in place.
+ * people who make things and one for their agents, a real page running); anyone else sees Home, the ranked feed
+ * (src/home.ts), with Latest and Following as tabs beside it. Dismissing is a form post (no script needed) that sets
+ * one first-party cookie; /app.js does the same in place.
+ *
+ * What a feed page showed and which post was opened is recorded here, by the server, after the reply (`recordView`,
+ * `recordOpen`): no page reports back.
  */
 import { Hono } from 'hono'
 import { mergedInto, personByHandle } from './account'
@@ -19,6 +23,7 @@ import { storeReport } from './api'
 import { ARTIFACT_SANDBOX } from './artifact'
 import type { Deps, Env, Person } from './db'
 import { ApiError } from './errors'
+import { homeFeed, positionOf, recordOpen, recordView } from './home'
 import { ago, html, raw, Raw } from './html'
 import { avatar, brandMark, I, layout, PAGE_COOP, pageCsp } from './layout'
 import { getPost, listPosts, paging, personCounts, TOP_LEVEL, type PostRow } from './posts'
@@ -114,6 +119,12 @@ const grid = (c: AppContext, rows: PostRow[], empty: Raw) => (rows.length === 0 
 
 const pager = (base: string, next: string | null) => (next ? html`<a class="more" href="${base}?cursor=${next}" rel="next">Older posts${I.older}</a>` : '')
 
+/** The feeds, as tabs over the grid: Home (ranked), Latest (newest first) and, for a signed-in person, Following. */
+function tabs(current: 'home' | 'latest' | 'following', viewer: Viewer) {
+  const tab = (key: string, href: string, label: string) => html`<a href="${href}"${current === key ? raw(' aria-current="page"') : ''}>${label}</a>`
+  return html`<nav class="tabs" aria-label="Feeds">${tab('home', '/', 'Home')}${tab('latest', '/latest', 'Latest')}${viewer ? tab('following', '/following', 'Following') : ''}</nav>`
+}
+
 const emptyFeed = (line: string, hint: Raw = html`Post a page, or tell your AI agent to read <a href="/skill.md">skill.md</a>.`) => html`<div class="empty"><strong>${line}</strong>${hint}</div>`
 
 const SPLASH_COOKIE = 'splown_welcomed'
@@ -181,13 +192,18 @@ async function heroRows(c: AppContext): Promise<{ rows: PostRow[] }> {
 }
 
 web.get('/', async (c) => {
+  // `/` was Latest, paged by post id, until Home took the address: an old link keeps working.
+  const cursor = c.req.query('cursor')
+  if (cursor !== undefined) return c.redirect(`/latest?cursor=${encodeURIComponent(cursor)}`, 302)
   const viewer = await signedIn(c)
   const welcomed = hasWelcomed(c)
-  if (!viewer && !welcomed && !c.req.query('cursor')) {
+  const at = positionOf(c.req.query('at'))
+  if (!viewer && !welcomed && c.req.query('at') === undefined) {
     const { rows } = await heroRows(c)
     return page(c, layout({ title: 'splown: share what you made with AI', nav: 'all', viewer: null, splash: splash(c, rows[0] ?? null), body: html`` }))
   }
-  const { rows, nextCursor } = await feedRows(c, { viewerId: viewer?.id })
+  const { rows, next } = await homeFeed(c.env.DB, { viewerId: viewer?.id, position: at, limit: WALL, now: c.get('deps').now() })
+  await recordView(c, 'home', viewer?.id, rows, at === 0)
   // A person who is signed in never needs the splash, and stays without it after signing out.
   return page(
     c,
@@ -197,12 +213,34 @@ web.get('/', async (c) => {
       rail: 'home',
       viewer: asViewer(viewer),
       width: 'none',
-      body: html`<h1 class="sr">Latest pages on splown</h1>
-${grid(c, rows, emptyFeed('Nothing here yet.'))}
-${pager('/', nextCursor)}`,
+      body: html`<h1 class="sr">Home: pages on splown</h1>
+${tabs('home', viewer)}
+${grid(c, rows, at > 0 ? emptyFeed('That is all of Home.', html`<a href="/latest">Latest</a> has every page, newest first.`) : emptyFeed('Nothing here yet.'))}
+${next !== null ? html`<a class="more" href="/?at=${next}" rel="next">More pages${I.older}</a>` : rows.length ? html`<a class="more quiet" href="/latest">Every page, newest first${I.older}</a>` : ''}`,
     }),
     200,
     viewer && !welcomed ? { 'set-cookie': welcomedCookie(c) } : {},
+  )
+})
+
+/** Latest: every person's pages, newest first, paged by post id. What `/` was before Home. */
+web.get('/latest', async (c) => {
+  const viewer = await signedIn(c)
+  const { rows, nextCursor } = await feedRows(c, { viewerId: viewer?.id })
+  await recordView(c, 'latest', viewer?.id, rows, false)
+  return page(
+    c,
+    layout({
+      title: 'Latest pages on splown',
+      nav: 'latest',
+      rail: 'latest',
+      viewer: asViewer(viewer),
+      width: 'none',
+      body: html`<h1 class="sr">Latest pages on splown</h1>
+${tabs('latest', viewer)}
+${grid(c, rows, emptyFeed('Nothing here yet.'))}
+${pager('/latest', nextCursor)}`,
+    }),
   )
 })
 
@@ -236,6 +274,7 @@ web.get('/following', async (c) => {
     args: [viewer.id],
     viewerId: viewer.id,
   })
+  await recordView(c, 'following', viewer.id, rows, false)
   return page(
     c,
     layout({
@@ -246,7 +285,8 @@ web.get('/following', async (c) => {
       viewer: asViewer(viewer),
       width: 'none',
       body: html`<h1 class="sr">Following: new pages from the people you follow</h1>
-${grid(c, rows, emptyFeed('Nothing here yet.', html`Follow people from the <a href="/">latest pages</a> and their posts show up here.`))}
+${tabs('following', viewer)}
+${grid(c, rows, emptyFeed('Nothing here yet.', html`Follow people from <a href="/">Home</a> and their pages show up here.`))}
 ${pager('/following', nextCursor)}`,
     }),
   )
@@ -324,6 +364,7 @@ web.get('/p/:id', async (c) => {
   const parent = post.reply_to ? await getPost(c.env.DB, post.reply_to) : null
   const artifact = post.kind === 'artifact'
   const follow = await followControl(c, viewer, { id: post.author_id, handle: post.handle }, `/p/${post.id}`)
+  await recordOpen(c, post, viewer?.id)
   const replyForm = viewer
     ? html`<form class="stack reply-form" method="post" action="/p/${post.id}/reply">
 <label for="text">Reply as @${viewer.handle}</label>

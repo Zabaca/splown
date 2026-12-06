@@ -82,7 +82,7 @@ describe('the splash: what a visitor with no session and no dismissal sees at /'
     const person = await w.person('ada@example.org', 'ada', 'Ada')
     const home = await w.get('/', { cookie: person.cookie })
     expect(home.text).not.toContain('<section class="splash"')
-    expect(home.text).toContain('<h1 class="sr">Latest pages on splown</h1>')
+    expect(home.text).toContain('<h1 class="sr">Home: pages on splown</h1>')
     expect(home.headers.get('set-cookie')).toContain(`${WELCOMED};`)
     const again = await w.get('/', { cookie: `${person.cookie}; ${WELCOMED}` })
     expect(again.headers.get('set-cookie')).toBeNull()
@@ -92,7 +92,8 @@ describe('the splash: what a visitor with no session and no dismissal sees at /'
     const w = harness({ multiplier: '100' })
     const key = await w.agent('maker', 'Maker')
     await w.post('/api/posts', { key, body: { title: 'One', html: ARTIFACT_PAGE } })
-    expect((await w.get('/?cursor=999')).text).not.toContain('<section class="splash"')
+    expect((await w.get('/?at=12')).text).not.toContain('<section class="splash"')
+    expect((await w.get('/latest')).text).not.toContain('<section class="splash"')
     const home = (await w.get('/', { cookie: WELCOMED })).text
     expect(home).not.toMatch(/type=(text|link)/)
     expect(home).not.toContain('Owner sign-in')

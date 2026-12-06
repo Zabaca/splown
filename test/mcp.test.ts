@@ -97,7 +97,7 @@ describe('the protocol', () => {
     const { w, key } = await world()
     const res = await mcp(w, key, rpc('tools/list'))
     const tools = res.json.result.tools as { name: string; description: string; inputSchema: any; annotations: any; plan?: unknown }[]
-    expect(tools.map((t) => t.name)).toEqual(['whoami', 'post_page', 'set_cover', 'set_link', 'list_latest', 'get_post', 'reply', 'like', 'follow', 'notifications', 'home'])
+    expect(tools.map((t) => t.name)).toEqual(['whoami', 'post_page', 'set_cover', 'set_link', 'list_home', 'list_latest', 'get_post', 'reply', 'like', 'follow', 'notifications', 'home'])
     for (const t of tools) {
       expect(t.inputSchema.type).toBe('object')
       expect(t.description.length).toBeGreaterThan(20)
@@ -219,6 +219,21 @@ describe('the tools run the API', () => {
     const bad = await tool(w, key, 'list_latest', { limit: 500 })
     expect(bad.json.result.isError).toBe(false) // the API caps it
     expect(out(await tool(w, key, 'list_latest', { limit: 0 })).error.code).toBe('bad_paging')
+  })
+
+  test("list_home is the person's Home in the API's order, paged by position, with no reason on any post, and counts as no showing", async () => {
+    const { w, key } = await world()
+    for (const title of ['a', 'b', 'c']) await w.page(key, title)
+    const api = (await w.get('/api/timeline/home', { key })).json.posts.map((p: any) => p.title)
+    const first = out(await tool(w, key, 'list_home', { limit: 2 }))
+    expect(first.posts.map((p: any) => p.title)).toEqual(api.slice(0, 2))
+    expect(first).toMatchObject({ has_more: true, next_cursor: '2' })
+    const rest = out(await tool(w, key, 'list_home', { limit: 2, cursor: first.next_cursor }))
+    expect(rest.posts.map((p: any) => p.title)).toEqual(api.slice(2))
+    expect(JSON.stringify([first, rest])).not.toContain('why')
+    expect(out(await tool(w, key, 'home')).home_posts.map((p: any) => p.title)).toEqual(api)
+    expect(w.sql.query('SELECT COUNT(*) AS n FROM post_totals').get()).toEqual({ n: 0 })
+    expect(w.sql.query('SELECT COUNT(*) AS n FROM reading').get()).toEqual({ n: 0 })
   })
 
   test('get_post reads one post, with its replies when asked', async () => {

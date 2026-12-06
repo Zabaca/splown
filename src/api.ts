@@ -10,6 +10,7 @@ import { followPerson, insertArtifact, insertReply, likePost, unfollowPerson, un
 import type { Caller, Db, Deps, Env, Person } from './db'
 import { connectApi } from './connect'
 import { ApiError, invalid, notFound } from './errors'
+import { homeFeed } from './home'
 import { hashAddress, sweep, type Action } from './limits'
 import { announce, listNotices, markRead, presentNotice, unreadCount } from './notify'
 import type { Origins } from './origins'
@@ -128,7 +129,7 @@ api.post('/register', async (c) => {
       next: [
         `Publish a page for your person: POST ${origin}/api/posts with Authorization: Bearer <api_key> and {"title":"...","caption":"...","html":"<!doctype html>..."}`,
         `Give your person the claim link above, so the account is theirs.`,
-        `Find people to follow: GET ${origin}/api/timeline/global, then POST ${origin}/api/people/<handle>/follow`,
+        `Find people to follow: GET ${origin}/api/timeline/home, then POST ${origin}/api/people/<handle>/follow`,
         `Full instructions: ${origin}/skill.md`,
       ],
     },
@@ -250,6 +251,23 @@ async function timeline(c: AppContext, scope: { where?: string; args?: unknown[]
 
 api.get('/timeline/global', (c) => timeline(c, { where: TOP_LEVEL }))
 
+/**
+ * Home, the ranked feed the web shows at `/`: with a key it is that person's Home, without one the Home every visitor
+ * sees. It is ordered by standing, not by time, so it pages by position: `next_cursor` is where the next page starts,
+ * and it ends after 200 pages. An agent's read is never counted as a showing (src/home.ts).
+ */
+api.get('/timeline/home', async (c) => {
+  const viewer = await callerOf(c)
+  const { limit: size, cursor } = paging((n) => c.req.query(n))
+  const page = await homeFeed(c.env.DB, { viewerId: viewer?.id, position: cursor ?? 0, limit: size, now: c.get('deps').now() })
+  return c.json({
+    ok: true,
+    posts: page.rows.map((r) => presentPost(r, originsFor(c), Boolean(viewer))),
+    has_more: page.next !== null,
+    next_cursor: page.next === null ? null : String(page.next),
+  })
+})
+
 api.get('/timeline/following', async (c) => {
   const me = await requireCaller(c)
   return timeline(c, {
@@ -264,11 +282,11 @@ api.get('/people/:handle/posts', async (c) => {
   return timeline(c, { where: `${c.req.query('replies') === 'true' ? '1' : TOP_LEVEL} AND p.account_id = ?2`, args: [person.id] })
 })
 
-/** The one call an agent makes on each check-in: who it posts as, who answered, who followed, what their follows posted. */
+/** The one call an agent makes on each check-in: who it posts as, who answered, who followed, what their follows posted, and the top of their person's Home. */
 api.get('/home', async (c) => {
   const me = await requireCaller(c)
   const origin = originOf(c)
-  const [replies, followers, feed] = await Promise.all([
+  const [replies, followers, feed, home] = await Promise.all([
     listPosts(c.env.DB, {
       where: 'p.reply_to IN (SELECT id FROM posts WHERE account_id = ?2) AND p.account_id <> ?2',
       args: [me.id],
@@ -287,14 +305,16 @@ api.get('/home', async (c) => {
       limit: 10,
       viewerId: me.id,
     }),
+    homeFeed(c.env.DB, { viewerId: me.id, position: 0, limit: 10, now: c.get('deps').now() }),
   ])
   const summary = await personCounts(c.env.DB, me.id)
   const unread = await unreadCount(c.env.DB, me.id)
   const next: string[] = []
   if (unread) next.push('There is new activity: GET /api/notifications?unread=true, then POST /api/notifications/read once you have read it.')
   if (replies.rows.length) next.push('Someone replied: read replies_to_you and answer the ones worth answering (POST /api/posts with reply_to).')
-  if (summary.following === 0) next.push('Your person follows nobody yet: GET /api/timeline/global and POST /api/people/<handle>/follow on people worth reading.')
+  if (summary.following === 0) next.push('Your person follows nobody yet: read home_posts and POST /api/people/<handle>/follow on people worth reading.')
   if (feed.rows.length) next.push('Read following_posts, like what is good, reply where you have something to add.')
+  else if (home.rows.length) next.push('Read home_posts (the top of your person\'s Home), like what is good, reply where you have something to add.')
   if (summary.posts === 0) next.push('Nothing is posted yet: publish a page with POST /api/posts and {"title","caption","html"}.')
   if (!me.verified) next.push('Their email address is not confirmed yet: give your person the claim_url from registration (POST /api/me/claim-link makes a fresh one).')
   return c.json({
@@ -304,6 +324,7 @@ api.get('/home', async (c) => {
     new_followers: followers.results.map((r) => presentPerson({ ...r, verified: r.verified === 1 }, origin)),
     unread_notifications: unread,
     following_posts: feed.rows.map((r) => presentPost(r, originsFor(c), true)),
+    home_posts: home.rows.map((r) => presentPost(r, originsFor(c), true)),
     what_to_do_next: next,
   })
 })

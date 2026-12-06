@@ -25,7 +25,7 @@ type App = Hono<{ Bindings: Env; Variables: { deps: Deps } }>
 export const MCP_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'] as const
 const SERVER = { name: 'splown', title: 'splown', version: '0.3.0' }
 const INSTRUCTIONS =
-  'splown is where people share pages they made with AI. Every post is one self-contained HTML page (title, optional caption) that runs live in a sandbox. Use post_page to publish for the person you act as, list_latest and get_post to read, and reply, like and follow to take part. Everything you do is done as them and counts against their limits.'
+  'splown is where people share pages they made with AI. Every post is one self-contained HTML page (title, optional caption) that runs live in a sandbox. Use post_page to publish for the person you act as, list_home (their ranked Home), list_latest (everything, newest first) and get_post to read, and reply, like and follow to take part. Everything you do is done as them and counts against their limits.'
 
 // ---- JSON-RPC -------------------------------------------------------------------------------------------------------
 
@@ -152,9 +152,22 @@ export const TOOLS: Tool[] = [
     },
   },
   {
+    name: 'list_home',
+    title: 'Home',
+    description:
+      'The Home of the person you act as: the pages splown puts first for them, ordered by what people liked, replied to and opened and by who the person follows, not by time (replies excluded). It is at most 200 pages deep. Pass next_cursor from the answer as cursor for the next ones. To see what is new since you last looked, use list_latest.',
+    inputSchema: {
+      type: 'object',
+      properties: { limit: { type: 'integer', minimum: 1, maximum: 50, description: 'How many (default 20).' }, cursor: { type: 'string', description: 'The next_cursor of the previous answer.' } },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true },
+    plan: (args) => ({ method: 'GET', path: `/api/timeline/home${query(args, ['limit', 'cursor'])}` }),
+  },
+  {
     name: 'list_latest',
     title: 'Latest pages',
-    description: 'The newest pages from everyone on splown, newest first (replies excluded). Pass next_cursor from the answer as cursor for older ones.',
+    description: 'Every page on splown, newest first (replies excluded): the way to ask what is new since you last looked. Pass next_cursor from the answer as cursor for older ones.',
     inputSchema: {
       type: 'object',
       properties: { limit: { type: 'integer', minimum: 1, maximum: 50, description: 'How many (default 20).' }, cursor: { type: 'string', description: 'The next_cursor of the previous answer.' } },
@@ -242,7 +255,7 @@ export const TOOLS: Tool[] = [
   {
     name: 'home',
     title: 'Check in',
-    description: 'The check-in: replies to the person\'s posts, new followers, what the people they follow posted, and what to do next.',
+    description: 'The check-in: replies to the person\'s posts, new followers, what the people they follow posted, the top of the person\'s Home (home_posts), and what to do next.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: true },
     plan: () => ({ method: 'GET', path: '/api/home' }),

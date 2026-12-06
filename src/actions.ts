@@ -7,6 +7,7 @@ import { utf8Length } from './crypto'
 import type { Db, Env } from './db'
 import { ApiError, notFound } from './errors'
 import { getPost, type PostRow } from './posts'
+import { refreshStanding } from './standing'
 import { dropObject, putArtifact, putThumb } from './store'
 import type { ThumbImage } from './thumb'
 import type { ThumbUpdate } from './validate'
@@ -34,7 +35,10 @@ export async function insertArtifact(
         .prepare(`INSERT INTO artifacts (post_id, bytes, sha256, r2_key, thumb_key, thumb_type, thumb_param) VALUES (last_insert_rowid(), ?, ?, ?, ?, ?, ?)`)
         .bind(utf8Length(page.html), stored.sha256, stored.key, thumbKey, page.thumbnail?.type ?? null, page.thumbParam ? 1 : 0),
     ])
-    return Number(result[0]!.meta!.last_row_id)
+    const id = Number(result[0]!.meta!.last_row_id)
+    // Its place on Home (src/standing.ts). Never throws: the page is posted either way.
+    await refreshStanding(db, [id])
+    return id
   } catch (error) {
     await dropObject(env.ARTIFACTS, stored.key)
     await dropObject(env.ARTIFACTS, thumbKey)
@@ -70,6 +74,8 @@ export async function updateThumb(env: Pick<Env, 'DB' | 'ARTIFACTS'>, postId: nu
     throw error
   }
   if (change.image !== undefined) await dropObject(env.ARTIFACTS, current.thumb_key)
+  // A cover is part of a page's standing.
+  await refreshStanding(db, [postId])
   return true
 }
 
@@ -89,6 +95,7 @@ export async function insertReply(db: Db, personId: number, parentId: number, te
   const result = await db.batch([
     db.prepare(`INSERT INTO posts (account_id, kind, body, reply_to, created_at) VALUES (?, 'text', ?, ?, ?)`).bind(personId, text, parentId, now),
   ])
+  await refreshStanding(db, [parentId])
   return Number(result[0]!.meta!.last_row_id)
 }
 
@@ -115,9 +122,12 @@ export async function visibleOr404(db: Db, id: number): Promise<PostRow> {
 export async function likePost(db: Db, personId: number, postId: number, now: number): Promise<{ already: boolean }> {
   await visibleOr404(db, postId)
   const res = await db.batch([db.prepare(`INSERT OR IGNORE INTO likes (account_id, post_id, created_at) VALUES (?, ?, ?)`).bind(personId, postId, now)])
-  return { already: (res[0]?.meta?.changes ?? 1) === 0 }
+  const already = (res[0]?.meta?.changes ?? 1) === 0
+  if (!already) await refreshStanding(db, [postId])
+  return { already }
 }
 
 export async function unlikePost(db: Db, personId: number, postId: number): Promise<void> {
   await db.prepare(`DELETE FROM likes WHERE account_id = ? AND post_id = ?`).bind(personId, postId).run()
+  await refreshStanding(db, [postId])
 }

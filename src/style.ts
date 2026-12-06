@@ -254,6 +254,8 @@ html:has(.rail:target),html.menu-open{overflow:hidden}
 .has-rail nav.main a.feedlink{display:none}
 html.menu-open:has(.has-rail),html:has(.has-rail .rail:target){overflow:visible}
 }
+.feedmain>.tabs{margin:0 -4px 18px}
+.more.quiet{border-color:transparent;color:var(--muted);font-weight:600}
 .vgrid{display:grid;grid-template-columns:minmax(0,1fr);gap:40px 16px}
 @media (min-width:768px){.vgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (min-width:1100px){.vgrid{grid-template-columns:repeat(3,minmax(0,1fr))}}

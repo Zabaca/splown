@@ -1,10 +1,13 @@
 /**
  * Reading posts. One query shape serves every timeline, the API and the web UI alike, so what a person sees is what
  * an agent reads. A page is `limit + 1` rows: the extra one only says there is more, and the cursor is the id of the
- * last row returned. Counts are live subqueries over indexed columns (no counters to keep in step).
+ * last row returned. Counts are live subqueries over indexed columns (no counters to keep in step). The one exception
+ * is a page's `standing`, which orders Home: it is stored, and recomputed from the live rows by every act that changes
+ * it (src/standing.ts, docs/adr/0012). Home itself is read in src/home.ts and pages by position, not by id.
  */
 import type { Db, Env } from './db'
 import { ApiError } from './errors'
+import { refreshStanding } from './standing'
 import { dropObject } from './store'
 
 export const MAX_LIMIT = 50
@@ -118,12 +121,15 @@ export async function personCounts(db: Db, personId: number) {
 export async function removePost(env: Pick<Env, 'DB' | 'ARTIFACTS'>, id: number): Promise<void> {
   const db = env.DB
   const art = await db.prepare(`SELECT r2_key, thumb_key FROM artifacts WHERE post_id = ?`).bind(id).first<{ r2_key: string; thumb_key: string | null }>()
+  const parent = art ? null : await db.prepare(`SELECT reply_to FROM posts WHERE id = ?`).bind(id).first<{ reply_to: number | null }>()
   await db.batch([
     db.prepare(`UPDATE posts SET status = 'deleted', body = '', title = CASE WHEN title IS NULL THEN NULL ELSE '' END, url = CASE WHEN url IS NULL THEN NULL ELSE '' END, link = NULL WHERE id = ?`).bind(id),
     db.prepare(`DELETE FROM artifacts WHERE post_id = ?`).bind(id),
   ])
   await dropObject(env.ARTIFACTS, art?.r2_key)
   await dropObject(env.ARTIFACTS, art?.thumb_key)
+  // A reply that is gone no longer lifts the page it was under.
+  await refreshStanding(db, [parent?.reply_to])
 }
 
 export type OwnPost = { id: number; kind: 'text' | 'link' | 'artifact'; title: string | null; body: string; reply_to: number | null; status: string; created_at: number }
