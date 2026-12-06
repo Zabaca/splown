@@ -194,12 +194,35 @@ self.addEventListener('pushsubscriptionchange', function (event) {
 
 // ---- The page script ------------------------------------------------------------------------------------------------
 
-export const APP_JS = String.raw`// splown's page script: registers the service worker, and runs the "Turn on notifications" button on /activity.
+export const APP_JS = String.raw`// splown's page script: registers the service worker, closes the first-visit splash in place, and runs the "Turn on notifications" button on /activity.
 ;(function () {
   'use strict'
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', function () {
       navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(function () {})
+    })
+  }
+
+  // The splash closes with a form post (src/web.ts, /welcome) that works with no script. With script the same cookie is set
+  // here and the feed replaces the splash without a reload; if anything fails, the page just goes to the feed.
+  var welcome = document.getElementById('welcome')
+  if (welcome) {
+    welcome.addEventListener('submit', function (event) {
+      event.preventDefault()
+      document.cookie = 'splown_welcomed=1; Path=/; Max-Age=34560000; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : '')
+      fetch('/', { credentials: 'same-origin', headers: { accept: 'text/html' } })
+        .then(function (res) {
+          if (!res.ok) throw new Error('feed')
+          return res.text()
+        })
+        .then(function (text) {
+          var doc = new DOMParser().parseFromString(text, 'text/html')
+          if (!doc.body || doc.querySelector('[data-splash]')) throw new Error('still the splash')
+          document.title = doc.title
+          document.documentElement.replaceChild(document.adoptNode(doc.body), document.body)
+          window.scrollTo(0, 0)
+        })
+        .catch(function () { location.assign('/') })
     })
   }
 

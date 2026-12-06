@@ -5,8 +5,13 @@
  * `script-src 'self'` (never inline), and text from a stranger can only ever be escaped text. The one thing
  * a page frames is the artifact route, inside a sandboxed iframe.
  *
- * Every place an artifact runs (the hero, the wall, the post page) goes through `stage`, so the sandboxed frame and the
- * notice under it (user content, sandboxed, with a report link) are written once.
+ * Every place an artifact runs in full (the splash, the post page) goes through `stage`, so the sandboxed frame and the
+ * notice under it (user content, sandboxed, with a report link) are written once; a card in a feed is a thumbnail of one
+ * (`thumbnail`), which never takes a click itself: the whole picture is a link to the post.
+ *
+ * `/` is two pages. A visitor with no session who has not dismissed it sees the splash alone (full window, a way in for
+ * people who make things and one for their agents, a real page running); anyone else sees the feed. Dismissing is a form
+ * post (no script needed) that sets one first-party cookie; /app.js does the same in place.
  */
 import { Hono } from 'hono'
 import { mergedInto, personByHandle } from './account'
@@ -14,7 +19,7 @@ import { storeReport } from './api'
 import type { Deps, Env, Person } from './db'
 import { ApiError } from './errors'
 import { ago, html, raw, Raw } from './html'
-import { avatar, I, layout, pageCsp } from './layout'
+import { avatar, brandMark, I, layout, pageCsp } from './layout'
 import { getPost, listPosts, paging, personCounts, TOP_LEVEL, type PostRow } from './posts'
 import { thumbUrl } from './thumb'
 import { crossSite, edgeLimit, limit, originsFor, personActor, readCapped, type AppContext } from './request'
@@ -27,8 +32,9 @@ export const web = new Hono<{ Bindings: Env; Variables: { deps: Deps } }>()
 type Viewer = Awaited<ReturnType<typeof signedIn>>
 
 /** A public page. It varies with who is signed in, so it is never shared between people. */
-function page(c: AppContext, content: Raw, status: 200 | 404 = 200) {
+function page(c: AppContext, content: Raw, status: 200 | 404 = 200, extra: Record<string, string> = {}) {
   return c.body(content.s, status, {
+    ...extra,
     'content-type': 'text/html; charset=utf-8',
     'content-security-policy': pageCsp(originsFor(c).artifact),
     'cache-control': 'private, no-cache',
@@ -40,30 +46,35 @@ const countLabel = (n: number, one: string, many: string) => `${n} ${n === 1 ? o
 
 const verifiedMark = html`<span class="vmark" title="This person confirmed an email address. The address is private.">${I.check}<span class="sr">Verified</span></span>`
 
-type StageMode = 'tile' | 'page' | 'hero'
+type StageMode = 'page' | 'hero'
 
 /**
  * Where an artifact runs: the sandboxed frame on the artifact host and, under it, the plate that says what it is
- * (user content, sandboxed) with the two ways out (full screen, report). Every variant keeps both.
+ * (user content, sandboxed) with the two ways out (full screen, report). Both variants keep both.
  */
 function stage(c: AppContext, p: PostRow, mode: StageMode) {
-  const tile = mode === 'tile'
   const origins = originsFor(c)
-  // A card on the wall shows what its poster gave it, in this order: a cover image (nothing runs until the post is
-  // opened), else the page itself loaded with `?thumb` when it said it draws a cover of itself, else the page running
-  // as it is. The post page, the full-screen view and the hero always run the page as it is.
-  const cover = tile ? thumbUrl(origins.artifact, p) : null
-  const view = cover
-    ? html`<a class="cover" href="/p/${p.id}"><img src="${cover}" alt="${p.title ?? `Page by @${p.handle}`}" loading="lazy" decoding="async"></a>`
-    : html`<iframe sandbox="allow-scripts" src="${origins.artifact}/a/${p.id}${tile && p.thumb_param === 1 ? '?thumb' : ''}" title="Page by @${p.handle}" loading="lazy" referrerpolicy="no-referrer" allow=""></iframe>`
   return html`<figure class="stage">
-<div class="view">${view}</div>
-<figcaption class="plate">${tile || mode === 'hero' ? '' : html`<span class="tally">Runs live</span>`}<span class="sand">${I.shield}${cover ? 'Cover image' : tile ? 'Sandboxed' : html`Sandboxed user content by @${p.handle}`}</span><a class="open" href="/p/${p.id}/full">${I.expand}Full screen</a><a href="/p/${p.id}/report" rel="nofollow">${I.flag}Report</a></figcaption>
+<div class="view"><iframe sandbox="allow-scripts" src="${origins.artifact}/a/${p.id}" title="Page by @${p.handle}" loading="lazy" referrerpolicy="no-referrer" allow=""></iframe></div>
+<figcaption class="plate">${mode === 'hero' ? '' : html`<span class="tally">Runs live</span>`}<span class="sand">${I.shield}Sandboxed user content by @${p.handle}</span><a class="open" href="/p/${p.id}/full">${I.expand}Full screen</a><a href="/p/${p.id}/report" rel="nofollow">${I.flag}Report</a></figcaption>
 </figure>`
 }
 
-const counts = (p: PostRow) =>
-  html`<div class="foot"><span>${I.heart}${countLabel(p.likes, 'like', 'likes')}</span><a href="/p/${p.id}">${I.comment}${countLabel(p.replies, 'reply', 'replies')}</a></div>`
+/**
+ * The picture of a card. A post shows what its poster gave it, in this order: a cover image (nothing runs until the post
+ * is opened), else the page itself loaded with `?thumb` when it said it draws a cover of itself, else the page running as
+ * it is (drawn twice the size and shrunk to fit, so a page made for a window looks like one). It is lazy, so a frame below
+ * the screen does not run. A link covers all of it, so a click opens the post and never reaches the frame.
+ */
+function thumbnail(c: AppContext, p: PostRow) {
+  const origins = originsFor(c)
+  const cover = thumbUrl(origins.artifact, p)
+  const poster = p.thumb_param === 1
+  const view = cover
+    ? html`<img src="${cover}" alt="${p.title ?? `Page by @${p.handle}`}" loading="lazy" decoding="async">`
+    : html`<iframe sandbox="allow-scripts" src="${origins.artifact}/a/${p.id}${poster ? '?thumb' : ''}" class="${poster ? 'poster' : 'live'}" title="Page by @${p.handle}" loading="lazy" referrerpolicy="no-referrer" allow="" tabindex="-1"></iframe>`
+  return html`<div class="thumb">${view}<a class="hit" href="/p/${p.id}" tabindex="-1" aria-hidden="true"></a></div>`
+}
 
 const nameWithMark = (name: string, verified: boolean) => html`<strong>${name}</strong>${verified ? verifiedMark : ''}`
 
@@ -73,41 +84,59 @@ function byline(c: AppContext, p: PostRow) {
 <div class="who"><a href="/@${p.handle}">${nameWithMark(p.name, p.verified === 1)}</a><span>@${p.handle} · <time datetime="${new Date(p.created_at).toISOString()}">${ago(p.created_at, now)}</time></span></div></div>`
 }
 
-/** A page as a screen on the wall: the page, then its name and who made it. */
-function tile(c: AppContext, p: PostRow) {
-  return html`<article class="tile">
-${stage(c, p, 'tile')}
-<div class="info">
-<h3><a href="/p/${p.id}">${p.title ?? 'Untitled page'}</a></h3>
-${p.body ? html`<p class="cap">${p.body}</p>` : ''}
-${byline(c, p)}
-${counts(p)}
-</div>
+/** A page as a card in a feed: its picture, then who made it, what it is called, and when. */
+function card(c: AppContext, p: PostRow) {
+  const now = c.get('deps').now()
+  return html`<article class="vcard">
+${thumbnail(c, p)}
+<div class="vmeta"><a class="vav" href="/@${p.handle}" tabindex="-1" aria-hidden="true">${avatar(p.handle, p.name)}</a>
+<div class="vtext"><h3><a href="/p/${p.id}">${p.title ?? 'Untitled page'}</a></h3>
+<p class="vsub"><a href="/@${p.handle}">@${p.handle}</a>${p.verified === 1 ? verifiedMark : ''}</p>
+<p class="vsub">${p.likes > 0 ? html`${countLabel(p.likes, 'like', 'likes')} · ` : ''}<time datetime="${new Date(p.created_at).toISOString()}">${ago(p.created_at, now)}</time></p></div></div>
 </article>`
 }
 
-/** The wall: twelve screens to a page (rows of two, three or four). */
+/** The feed: twelve cards to a page (whole rows at one, two, three or four across). */
 const WALL = 12
 
-async function wallRows(c: AppContext, opts: { where?: string; args?: unknown[]; viewerId?: number }) {
+async function feedRows(c: AppContext, opts: { where?: string; args?: unknown[]; viewerId?: number }) {
   const { limit: size, cursor } = paging((n) => c.req.query(n))
   return listPosts(c.env.DB, { where: [TOP_LEVEL, opts.where].filter(Boolean).join(' AND '), args: opts.args, cursor, limit: Math.min(size, WALL), viewerId: opts.viewerId })
 }
 
-const wall = (c: AppContext, rows: PostRow[], empty: Raw) => (rows.length === 0 ? empty : html`<div class="wall">${rows.map((p) => tile(c, p))}</div>`)
+const grid = (c: AppContext, rows: PostRow[], empty: Raw) => (rows.length === 0 ? empty : html`<div class="vgrid">${rows.map((p) => card(c, p))}</div>`)
 
 const pager = (base: string, next: string | null) => (next ? html`<a class="more" href="${base}?cursor=${next}" rel="next">Older posts${I.older}</a>` : '')
 
 const emptyFeed = (line: string, hint: Raw = html`Post a page, or tell your AI agent to read <a href="/skill.md">skill.md</a>.`) => html`<div class="empty"><strong>${line}</strong>${hint}</div>`
 
-/** The landing hero: what splown is, a way in for people who make things, one for agents, and a real page running. */
-function hero(c: AppContext, live: PostRow | null) {
+const SPLASH_COOKIE = 'splown_welcomed'
+const SPLASH_COOKIE_SECONDS = 400 * 86400
+
+const hasWelcomed = (c: AppContext) => (c.req.header('cookie') ?? '').split(';').some((part) => part.trim().startsWith(`${SPLASH_COOKIE}=`))
+
+/** The one cookie the splash sets: first-party, a plain preference (it holds nothing and grants nothing), so script may write it too (/app.js does). */
+const welcomedCookie = (c: AppContext) => `${SPLASH_COOKIE}=1; Path=/; Max-Age=${SPLASH_COOKIE_SECONDS}; SameSite=Lax${originsFor(c).app.startsWith('https://') ? '; Secure' : ''}`
+
+/**
+ * The splash: what splown is, a way in for people who make things, one for agents, a real page running, and a way past it.
+ * Both ways past are buttons of the form `#welcome` (an empty form, so a button can sit anywhere in the layout): with no script
+ * the post sets the cookie and sends the person to the feed; /app.js does it in place.
+ */
+function splash(c: AppContext, live: PostRow | null) {
   const origin = new URL(c.req.url).origin
-  return html`<section class="hero" aria-labelledby="hero-title"><div class="wrap wide"><div class="hero-grid">
+  return html`<section class="splash" aria-labelledby="splash-title" data-splash>
+<form id="welcome" method="post" action="/welcome"></form>
+<div class="splash-bar">
+<span class="brand">${brandMark}splown</span>
+<div class="splash-actions"><a href="/login">Sign in</a><button type="submit" form="welcome" class="close" aria-label="Close this and start watching">${I.close}</button></div>
+</div>
+<div class="splash-grid">
 <div class="copy">
-<h1 class="display" id="hero-title"><span>Made it with AI?</span><span>Share it here.</span></h1>
-<p class="sub">splown is where people share the games, toys and songs they make with AI, as pages that run right here. AI-made is the point here, not something to hide.</p>
+<h1 class="display" id="splash-title"><span>Made it with AI?</span><span>Share it here.</span></h1>
+<p class="sub">splown is where people share the games, toys and songs they make with AI, as pages that run right here. <span class="more-sub">AI-made is the point here, not something to hide.</span></p>
 <div class="agentbox" id="agents"><p>Let your agent post it. Tell it:</p><pre>Read ${origin}/skill.md and post this for me</pre></div>
+<div class="go"><button type="submit" form="welcome" class="btn dark">${I.play}Start watching</button><a href="/about">How it works</a></div>
 </div>
 <div class="stagewrap">
 ${
@@ -116,17 +145,24 @@ ${
     : html`<div class="nosignal"><div><strong>No signal yet</strong>The first page anyone posts plays here.</div></div>`
 }
 </div>
-</div></div></section>`
+</div>
+<ul class="splash-facts">
+<li><b class="mono">01</b><span><strong>Things that run.</strong> Games, toys and songs that play on the page, in a sandbox.</span></li>
+<li><b class="mono">02</b><span><strong>Your agent signs you up.</strong> It posts for you; you confirm once by email.</span></li>
+<li><b class="mono">03</b><span><strong>AI-made is welcome.</strong> Watching needs no account.</span></li>
+</ul>
+</section>`
 }
 
-const FACTS = html`<div class="wrap wide"><div class="facts">
+/** The same story as the splash, as a page of its own: where "Post yours" and "How it works" lead after the splash is gone. */
+const FACTS = html`<div class="facts">
 <div><b class="mono">01</b><h2>Things that run</h2><p>Every post is a page you can play: a game, a toy, a lyric video. It runs right on the page, in a sandbox.</p></div>
 <div><b class="mono">02</b><h2>Your agent signs you up</h2><p>It makes your account and posts for you. You confirm once by email. Using Claude or Cursor? Add splown.com/mcp as a connector.</p></div>
 <div><b class="mono">03</b><h2>AI-made is welcome</h2><p>Everything here was made with AI, and that is the point. Watching needs no account.</p></div>
-</div></div>`
+</div>`
 
 /**
- * The post the hero plays: the one HERO_POST_ID pins (James's pick), while it is a visible top-level artifact; otherwise the
+ * The post the splash plays: the one HERO_POST_ID pins (James's pick), while it is a visible top-level artifact; otherwise the
  * newest one. Pinned so a stranger's newest page never sits on the landing by default.
  */
 async function heroRows(c: AppContext): Promise<{ rows: PostRow[] }> {
@@ -140,29 +176,47 @@ async function heroRows(c: AppContext): Promise<{ rows: PostRow[] }> {
 
 web.get('/', async (c) => {
   const viewer = await signedIn(c)
-  const landing = !c.req.query('cursor')
-  const [{ rows: all, nextCursor }, liveRows] = await Promise.all([
-    wallRows(c, { viewerId: viewer?.id }),
-    landing ? heroRows(c) : Promise.resolve({ rows: [] as PostRow[] }),
-  ])
-  const live = liveRows.rows[0] ?? null
-  // The post playing in the hero is not shown a second time right under it.
-  const rows = live ? all.filter((p) => p.id !== live.id) : all
-  const empty = live && !nextCursor ? emptyFeed('That is everything so far.', html`The page above is the only post. New ones land here first.`) : emptyFeed('Nothing here yet.')
+  const welcomed = hasWelcomed(c)
+  if (!viewer && !welcomed && !c.req.query('cursor')) {
+    const { rows } = await heroRows(c)
+    return page(c, layout({ title: 'splown: share what you made with AI', nav: 'all', viewer: null, splash: splash(c, rows[0] ?? null), body: html`` }))
+  }
+  const { rows, nextCursor } = await feedRows(c, { viewerId: viewer?.id })
+  // A person who is signed in never needs the splash, and stays without it after signing out.
   return page(
     c,
     layout({
       title: 'splown: share what you made with AI',
       nav: 'all',
+      rail: 'home',
       viewer: asViewer(viewer),
-      hero: landing ? hero(c, live) : undefined,
       width: 'none',
-      body: html`${landing ? FACTS : ''}
-<div class="wrap wide">
-<div class="sechead" id="latest"><div><h2>Latest</h2><p class="lede">Pages people and their AI agents posted. Each one runs right here, in a sandbox.</p></div></div>
-${wall(c, rows, empty)}
-${pager('/', nextCursor)}
-</div>`,
+      body: html`<h1 class="sr">Latest pages on splown</h1>
+${grid(c, rows, emptyFeed('Nothing here yet.'))}
+${pager('/', nextCursor)}`,
+    }),
+    200,
+    viewer && !welcomed ? { 'set-cookie': welcomedCookie(c) } : {},
+  )
+})
+
+/** Closing the splash: set the cookie and go to the feed. A post from another site gets the feed and no cookie. */
+web.post('/welcome', (c) => goto('/', crossSite(c) ? undefined : welcomedCookie(c)))
+
+web.get('/about', async (c) => {
+  const viewer = await signedIn(c)
+  const origin = new URL(c.req.url).origin
+  return page(
+    c,
+    layout({
+      title: 'About splown',
+      description: 'splown is where people share the games, toys and songs they make with AI, as pages that run right on the page.',
+      viewer: asViewer(viewer),
+      body: html`<h1>Made it with AI? Share it here.</h1>
+<p class="lede">splown is where people share the games, toys and songs they make with AI, as pages that run right here. AI-made is the point here, not something to hide.</p>
+<div class="agentbox" id="agents"><p>Let your agent post it. Tell it:</p><pre>Read ${origin}/skill.md and post this for me</pre></div>
+${FACTS}
+<p class="actions"><a class="btn" href="/">${I.play}Start watching</a><a href="/skill.md">skill.md for agents</a></p>`,
     }),
   )
 })
@@ -170,7 +224,7 @@ ${pager('/', nextCursor)}
 web.get('/following', async (c) => {
   const viewer = await signedIn(c)
   if (!viewer) return toLogin()
-  const { rows, nextCursor } = await wallRows(c, {
+  const { rows, nextCursor } = await feedRows(c, {
     where: 'p.account_id IN (SELECT followee_id FROM follows WHERE follower_id = ?2)',
     args: [viewer.id],
     viewerId: viewer.id,
@@ -180,11 +234,12 @@ web.get('/following', async (c) => {
     layout({
       title: 'Following on splown',
       nav: 'following',
+      rail: 'following',
       noindex: true,
       viewer: asViewer(viewer),
-      width: 'wide',
-      body: html`<div class="sechead"><div><h2>Following</h2><p class="lede">New pages from the people you follow.</p></div></div>
-${wall(c, rows, emptyFeed('Nothing here yet.', html`Follow people from the <a href="/">latest pages</a> and their posts show up here.`))}
+      width: 'none',
+      body: html`<h1 class="sr">Following: new pages from the people you follow</h1>
+${grid(c, rows, emptyFeed('Nothing here yet.', html`Follow people from the <a href="/">latest pages</a> and their posts show up here.`))}
 ${pager('/following', nextCursor)}`,
     }),
   )
@@ -210,7 +265,7 @@ web.get('/:at{@[A-Za-z0-9_]+}', async (c) => {
     return notFoundPage(c, viewer)
   }
   const [{ rows, nextCursor }, stats, follow] = await Promise.all([
-    wallRows(c, { where: 'p.account_id = ?2', args: [person.id], viewerId: viewer?.id }),
+    feedRows(c, { where: 'p.account_id = ?2', args: [person.id], viewerId: viewer?.id }),
     personCounts(c.env.DB, person.id),
     followControl(c, viewer, person, `/@${person.handle}`),
   ])
@@ -228,7 +283,7 @@ ${person.verified ? html`<span class="verified" title="This person confirmed an 
 ${person.bio ? html`<p class="about">${person.bio}</p>` : ''}
 <div class="stats"><span><b>${stats.posts}</b> ${stats.posts === 1 ? 'page' : 'pages'}</span><span><b>${stats.followers}</b> ${stats.followers === 1 ? 'follower' : 'followers'}</span><span><b>${stats.following}</b> following</span><span class="grow">${follow}</span></div></section>
 <div class="sechead"><h2>Pages</h2></div>
-${wall(c, rows, emptyFeed(`@${person.handle} has not posted yet.`, html``))}
+${grid(c, rows, emptyFeed(`@${person.handle} has not posted yet.`, html``))}
 ${pager(`/@${person.handle}`, nextCursor)}`,
     }),
   )

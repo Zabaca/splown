@@ -166,17 +166,19 @@ describe('the frame shim: no artifact scrolls the page that frames it', () => {
 })
 
 describe('the pages that show an artifact', () => {
-  test('the feed, the post page and the profile frame the artifact host in a script-only sandbox, with who made it and a report link', async () => {
+  test('the splash, the feed cards, the post page and the profile frame the artifact host in a script-only sandbox, with who made it', async () => {
     const { w, id } = await withArtifact()
-    for (const path of ['/', `/p/${id}`, '/@maker']) {
-      const res = await w.get(path)
+    const signedIn = await w.person('reader@example.org', 'reader', 'Reader')
+    for (const [path, cookie] of [['/', undefined], ['/', signedIn.cookie], [`/p/${id}`, undefined], ['/@maker', undefined]] as const) {
+      const res = await w.get(path, { cookie })
       expect(res.status).toBe(200)
       expect(res.text).toContain(`<iframe sandbox="allow-scripts" src="${ARTIFACT_ORIGIN}/a/${id}"`)
       expect(res.text).not.toContain('allow-same-origin')
       expect(res.text).not.toContain('src="/a/')
       expect(res.text).toContain('@maker')
-      expect(res.text).toContain(`/p/${id}/report`)
     }
+    // Where a page runs in full (the splash, the post) the report link sits beside it; a card is only a thumbnail of one.
+    for (const path of ['/', `/p/${id}`]) expect((await w.get(path)).text).toContain(`/p/${id}/report`)
     const post = await w.get(`/p/${id}`)
     expect(post.text).toContain('user content')
     expect(post.text).toContain('Canvas toy')

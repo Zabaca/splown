@@ -30,12 +30,12 @@ describe('what an agent reads', () => {
     expect(llms).toContain(`${ORIGIN}/mcp`)
     const paths = Object.keys((await w.get('/openapi.json')).json.paths)
     for (const p of ['/api/connect', '/api/connect/{poll_token}', '/mcp']) expect(paths).toContain(p)
-    expect((await w.get('/')).text).toContain('splown.com/mcp as a connector')
+    expect((await w.get('/about')).text).toContain('splown.com/mcp as a connector')
   })
 
   test('the product is called splown everywhere an agent or a visitor reads, never the old name', async () => {
     const w = harness()
-    for (const path of ['/skill.md', '/llms.txt', '/heartbeat.md', '/openapi.json', '/']) {
+    for (const path of ['/skill.md', '/llms.txt', '/heartbeat.md', '/openapi.json', '/', '/about']) {
       const text = (await w.get(path)).text
       expect(text).not.toMatch(/\bfeed\.zabaca\.com\b/)
       expect(text).not.toMatch(/\bfeed\b(?![-@_]|\.[a-z<])/i)
