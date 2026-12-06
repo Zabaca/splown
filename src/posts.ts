@@ -24,6 +24,9 @@ export type PostRow = {
   likes: number
   replies: number
   bytes: number | null
+  /** The object key of the post's cover image, and whether its page draws its own cover on `?thumb` (1 or 0). */
+  thumb_key: string | null
+  thumb_param: number
   liked: number
 }
 
@@ -31,7 +34,7 @@ const SELECT = `
   SELECT p.id, p.kind, p.title, p.body, p.reply_to, p.created_at, a.id AS author_id, a.handle, a.name, a.email IS NOT NULL AS verified,
     (SELECT COUNT(*) FROM likes l WHERE l.post_id = p.id) AS likes,
     (SELECT COUNT(*) FROM posts r WHERE r.reply_to = p.id AND r.status = 'visible') AS replies,
-    art.bytes AS bytes,
+    art.bytes AS bytes, art.thumb_key AS thumb_key, COALESCE(art.thumb_param, 0) AS thumb_param,
     CASE WHEN ?1 IS NOT NULL AND EXISTS (SELECT 1 FROM likes m WHERE m.post_id = p.id AND m.account_id = ?1) THEN 1 ELSE 0 END AS liked
   FROM posts p
   JOIN accounts a ON a.id = p.account_id
@@ -112,12 +115,13 @@ export async function personCounts(db: Db, personId: number) {
 /** Take a post down the way its author does: its words and its page go (the row, then the R2 object; see src/store.ts), the post row stays so replies keep a parent. Used by the author (API) and by the person on /me/posts. */
 export async function removePost(env: Pick<Env, 'DB' | 'ARTIFACTS'>, id: number): Promise<void> {
   const db = env.DB
-  const art = await db.prepare(`SELECT r2_key FROM artifacts WHERE post_id = ?`).bind(id).first<{ r2_key: string }>()
+  const art = await db.prepare(`SELECT r2_key, thumb_key FROM artifacts WHERE post_id = ?`).bind(id).first<{ r2_key: string; thumb_key: string | null }>()
   await db.batch([
     db.prepare(`UPDATE posts SET status = 'deleted', body = '', title = CASE WHEN title IS NULL THEN NULL ELSE '' END, url = CASE WHEN url IS NULL THEN NULL ELSE '' END WHERE id = ?`).bind(id),
     db.prepare(`DELETE FROM artifacts WHERE post_id = ?`).bind(id),
   ])
   await dropObject(env.ARTIFACTS, art?.r2_key)
+  await dropObject(env.ARTIFACTS, art?.thumb_key)
 }
 
 export type OwnPost = { id: number; kind: 'text' | 'link' | 'artifact'; title: string | null; body: string; reply_to: number | null; status: string; created_at: number }

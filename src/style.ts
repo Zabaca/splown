@@ -68,6 +68,10 @@ form.stack label,form.report label{font-size:14px;font-weight:600;color:var(--in
 form.stack input,form.stack textarea,form.report textarea{font:inherit;min-height:48px;padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--void);color:var(--ink);width:100%;transition:border-color .15s}
 form.stack textarea{display:block;line-height:1.5;resize:vertical}
 form.stack input[type=file]{padding:10px 12px;cursor:pointer}
+form.stack .check{display:flex;align-items:flex-start;gap:12px;font-weight:600;line-height:1.4;cursor:pointer}
+form.stack .check input{flex:none;width:20px;min-height:0;height:20px;margin:1px 0 0;padding:0;accent-color:var(--signal)}
+form.stack .check span{min-width:0}
+form.stack .hint{margin:0;color:var(--muted);font-size:13px}
 form.stack input[type=file]::file-selector-button{font:inherit;font-weight:700;margin-right:12px;padding:6px 14px;border:1px solid var(--line);border-radius:999px;background:var(--raise2);color:var(--ink);cursor:pointer}
 form.stack input:hover,form.stack textarea:hover,form.report textarea:hover{border-color:var(--faint)}
 form.stack input:focus,form.stack textarea:focus,form.report textarea:focus{border-color:var(--signal);outline:none;box-shadow:0 0 0 3px var(--signal-dim)}
@@ -175,6 +179,8 @@ pre{margin:0;overflow-x:auto;background:var(--void);border:1px solid var(--line)
 .stage:hover{border-color:var(--signal-line)}
 .stage .view{aspect-ratio:4/5;background:var(--void)}
 .stage iframe{display:block;width:100%;height:100%;border:0;background:transparent;color-scheme:normal}
+.stage .cover{display:block;width:100%;height:100%}
+.stage .cover img{display:block;width:100%;height:100%;object-fit:cover;background:var(--void)}
 @media (min-width:560px){.stage .view{aspect-ratio:16/10}}
 .stage .plate{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:10px 14px;font-size:13px;color:var(--muted);background:var(--raise);border-top:1px solid var(--line)}
 .stage .plate .sand{display:inline-flex;align-items:center;gap:7px;margin-right:auto;min-width:0}

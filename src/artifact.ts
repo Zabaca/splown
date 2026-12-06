@@ -68,3 +68,45 @@ artifacts.get('/a/:id', async (c) => {
   }
   return new Response(withFrameShim(await new Response(body).text()), { status: 200, headers: ARTIFACT_HEADERS })
 })
+
+/**
+ * A post's cover image, `/t/<post id>/<object id>`. The object id is part of the address, so an address names one image
+ * for good: a replaced or removed cover is a different address (or none), and this one can be cached for a year.
+ * An address that is not the post's current cover answers 404, as does a post that is hidden, deleted or whose person is
+ * suspended, so what a cache keeps is only what the post showed. The type served is the one the bytes were sniffed
+ * as when stored (src/thumb.ts), with `nosniff`; the response is an image, so it also carries a policy that lets
+ * nothing run if it is ever opened as a document.
+ */
+export const THUMB_HEADERS = {
+  'content-security-policy': "default-src 'none'; sandbox",
+  'x-robots-tag': 'noindex, nofollow',
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'no-referrer',
+  'cross-origin-resource-policy': 'cross-origin',
+  'cache-control': 'public, max-age=31536000, immutable',
+} as const
+
+artifacts.get('/t/:id/:version', async (c) => {
+  const raw = c.req.param('id')
+  const version = c.req.param('version')
+  const gone = () =>
+    new Response('This image does not exist or has been removed.\n', {
+      status: 404,
+      headers: { 'content-type': 'text/plain; charset=utf-8', 'x-robots-tag': 'noindex, nofollow', 'cache-control': 'no-store' },
+    })
+  if (!/^\d{1,15}$/.test(raw) || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(version)) return gone()
+  const row = await c.env.DB.prepare(
+    `SELECT art.thumb_key, art.thumb_type FROM artifacts art
+     JOIN posts p ON p.id = art.post_id JOIN accounts a ON a.id = p.account_id
+     WHERE art.post_id = ? AND art.thumb_key = ? AND p.status = 'visible' AND a.status = 'active'`,
+  )
+    .bind(Number(raw), `thumbs/${version}`)
+    .first<{ thumb_key: string; thumb_type: string | null }>()
+  if (!row?.thumb_type) return gone()
+  const body = await readObject(c.env.ARTIFACTS, row.thumb_key)
+  if (!body) {
+    console.error(`cover of post ${raw}: object ${row.thumb_key} is missing from the bucket`)
+    return gone()
+  }
+  return new Response(body, { status: 200, headers: { ...THUMB_HEADERS, 'content-type': row.thumb_type } })
+})

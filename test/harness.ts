@@ -46,18 +46,19 @@ export function fakeLimiter(allow: number): EdgeLimiter & { calls: string[] } {
 
 /** A stand-in for the R2 bucket: objects in a map, each with the content type it was put with. `failPut` and `failDelete` make the next calls throw, as R2 can. */
 export function fakeBucket() {
-  const objects = new Map<string, { text: string; contentType?: string }>()
+  // A string is kept as `text`, bytes (a cover image) as `bytes`.
+  const objects = new Map<string, { text?: string; bytes?: Uint8Array; contentType?: string }>()
   const state = { failPut: false, failDelete: false, puts: 0, gets: 0 }
   const bucket: Bucket = {
     async put(key, value, options) {
       state.puts++
       if (state.failPut) throw new Error('R2 put refused')
-      objects.set(key, { text: value, contentType: options?.httpMetadata?.contentType })
+      objects.set(key, { ...(typeof value === 'string' ? { text: value } : { bytes: value }), contentType: options?.httpMetadata?.contentType })
     },
     async get(key) {
       state.gets++
       const found = objects.get(key)
-      return found ? { body: new Response(found.text).body! } : null
+      return found ? { body: new Response((found.text ?? found.bytes) as BodyInit).body! } : null
     },
     async delete(key) {
       if (state.failDelete) throw new Error('R2 delete refused')

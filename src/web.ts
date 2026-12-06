@@ -15,6 +15,7 @@ import { ApiError } from './errors'
 import { ago, html, raw, Raw } from './html'
 import { avatar, I, layout, pageCsp } from './layout'
 import { getPost, listPosts, paging, personCounts, TOP_LEVEL, type PostRow } from './posts'
+import { thumbUrl } from './thumb'
 import { crossSite, edgeLimit, limit, originsFor, personActor, readCapped, type AppContext } from './request'
 import { asViewer, button, goto, signedIn, toLogin } from './session'
 import { CSS } from './style'
@@ -46,9 +47,17 @@ type StageMode = 'tile' | 'page' | 'hero'
  */
 function stage(c: AppContext, p: PostRow, mode: StageMode) {
   const tile = mode === 'tile'
+  const origins = originsFor(c)
+  // A card on the wall shows what its poster gave it, in this order: a cover image (nothing runs until the post is
+  // opened), else the page itself loaded with `?thumb` when it said it draws a cover of itself, else the page running
+  // as it is. The post page, the full-screen view and the hero always run the page as it is.
+  const cover = tile ? thumbUrl(origins.artifact, p) : null
+  const view = cover
+    ? html`<a class="cover" href="/p/${p.id}"><img src="${cover}" alt="${p.title ?? `Page by @${p.handle}`}" loading="lazy" decoding="async"></a>`
+    : html`<iframe sandbox="allow-scripts" src="${origins.artifact}/a/${p.id}${tile && p.thumb_param === 1 ? '?thumb' : ''}" title="Page by @${p.handle}" loading="lazy" referrerpolicy="no-referrer" allow=""></iframe>`
   return html`<figure class="stage">
-<div class="view"><iframe sandbox="allow-scripts" src="${originsFor(c).artifact}/a/${p.id}" title="Page by @${p.handle}" loading="lazy" referrerpolicy="no-referrer" allow=""></iframe></div>
-<figcaption class="plate">${tile || mode === 'hero' ? '' : html`<span class="tally">Runs live</span>`}<span class="sand">${I.shield}${tile ? 'Sandboxed' : html`Sandboxed user content by @${p.handle}`}</span><a class="open" href="/p/${p.id}/full">${I.expand}Full screen</a><a href="/p/${p.id}/report" rel="nofollow">${I.flag}Report</a></figcaption>
+<div class="view">${view}</div>
+<figcaption class="plate">${tile || mode === 'hero' ? '' : html`<span class="tally">Runs live</span>`}<span class="sand">${I.shield}${cover ? 'Cover image' : tile ? 'Sandboxed' : html`Sandboxed user content by @${p.handle}`}</span><a class="open" href="/p/${p.id}/full">${I.expand}Full screen</a><a href="/p/${p.id}/report" rel="nofollow">${I.flag}Report</a></figcaption>
 </figure>`
 }
 
@@ -268,6 +277,8 @@ web.get('/p/:id', async (c) => {
       description: post.body.slice(0, 160) || `A post by @${post.handle} on splown.`,
       // The post page of a stranger's artifact is not something to index either.
       noindex: artifact,
+      // A shared link shows the cover image when the post has one.
+      image: artifact ? (thumbUrl(originsFor(c).artifact, post) ?? undefined) : undefined,
       viewer: asViewer(viewer),
       width: 'wide',
       main: 'page',

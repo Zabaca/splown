@@ -36,14 +36,14 @@ export interface MailBinding {
 
 /** The slice of an R2 bucket this app uses (the Worker's binding and test/harness.ts's fake both satisfy it). */
 export interface Bucket {
-  put(key: string, value: string, options?: { httpMetadata?: { contentType?: string } }): Promise<unknown>
+  put(key: string, value: string | Uint8Array, options?: { httpMetadata?: { contentType?: string } }): Promise<unknown>
   get(key: string): Promise<{ body: ReadableStream } | null>
   delete(key: string): Promise<void>
 }
 
 export interface Env {
   DB: Db
-  /** The R2 bucket `feed-artifacts`: every artifact's HTML, one object each (src/store.ts). */
+  /** The R2 bucket `feed-artifacts`: every artifact's HTML and every cover image, one object each (src/store.ts). */
   ARTIFACTS: Bucket
   /** Where the app (UI, API, docs) is served, e.g. https://splown.com. Links in responses are made from it. */
   APP_ORIGIN: string
