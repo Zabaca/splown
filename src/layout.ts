@@ -45,6 +45,7 @@ export const I = {
   plus: icon('<path d="M12 5v14M5 12h14"/>'),
   upload: icon('<path d="M12 16V5M7 10l5-5 5 5M5 19h14"/>'),
   bell: icon('<path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>'),
+  clock: icon('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>'),
   home: icon('<path d="M4 11l8-7 8 7v8.5a.5.5 0 0 1-.5.5H15v-6H9v6H4.5a.5.5 0 0 1-.5-.5V11z"/>'),
   people: icon('<circle cx="9" cy="8.5" r="3.2"/><path d="M3 20c0-3.4 2.7-5.5 6-5.5s6 2.1 6 5.5M16 5.6a3.2 3.2 0 0 1 0 5.8M18 14.8c1.8.7 3 2.4 3 5.2"/>'),
   user: icon('<circle cx="12" cy="8.5" r="3.7"/><path d="M4.5 20.5c.6-4 3.5-6 7.5-6s6.9 2 7.5 6"/>'),
@@ -66,8 +67,8 @@ const bell = (unread: number, current: boolean) =>
 export type Viewer = { handle: string; name: string; /** How many notifications are unread (the bell's badge). */ unread?: number }
 
 /**
- * The rail: Home, Following, Activity and You (when signed in), About. It is written once and every page carries it. From
- * 1200 px on a feed page (Home, Following) it is the left column; everywhere else it is a drawer that slides in from the left
+ * The rail: Home, Latest, Following, Activity and You (when signed in), About. It is written once and every page carries it. From
+ * 1200 px on a feed page (Home, Latest, Following) it is the left column; everywhere else it is a drawer that slides in from the left
  * over a dimmed backdrop, opened by the menu button in the header. With no script the drawer is the `#menu` fragment
  * (`:target`): the button is a link to it, and the backdrop and the close button are links to a fragment that matches
  * nothing, so the page does not jump. /app.js adds focus handling, Escape, `aria-expanded` and the scroll lock (src/pwa.ts).
@@ -78,27 +79,27 @@ function rail(current: string | undefined, viewer?: Viewer | null) {
   return html`<aside class="rail" id="menu"><a class="railscrim" href="#closed" tabindex="-1" aria-hidden="true"></a><div class="railpanel">
 <div class="railhead"><a class="navclose" href="#closed" aria-label="Close menu">${I.close}</a><a class="brand" href="/">${brandMark}splown</a></div>
 <nav aria-label="Browse">
-${item('home', '/', I.home, 'Home')}${item('following', '/following', I.people, 'Following')}${viewer ? html`${item('activity', '/activity', I.bell, 'Activity')}${item('me', '/me', I.user, 'You')}` : ''}
+${item('home', '/', I.home, 'Home')}${item('latest', '/latest', I.clock, 'Latest')}${item('following', '/following', I.people, 'Following')}${viewer ? html`${item('activity', '/activity', I.bell, 'Activity')}${item('me', '/me', I.user, 'You')}` : ''}
 <hr>
 ${item('about', '/about', I.info, 'About splown')}
 </nav></div></aside>`
 }
 
 /** Which rail entry a page marks as current: its own feed page, else the one the header's `nav` names. */
-const railCurrent = (opts: { rail?: 'home' | 'following'; nav?: 'all' | 'following' | 'activity' | 'about' }) => opts.rail ?? (opts.nav === 'all' ? 'home' : opts.nav)
+const railCurrent = (opts: { rail?: 'home' | 'latest' | 'following'; nav?: 'all' | 'latest' | 'following' | 'activity' | 'about' }) => opts.rail ?? (opts.nav === 'all' ? 'home' : opts.nav)
 
 export function layout(opts: {
   title: string
   description?: string
-  nav?: 'all' | 'following' | 'activity' | 'about'
+  nav?: 'all' | 'latest' | 'following' | 'activity' | 'about'
   body: Raw
   noindex?: boolean
   /** A picture for a shared link (og:image and twitter:image): the address of a post's cover image. */
   image?: string
   /** The first-visit splash: it is the whole page (no header, no footer), the head still every page's. */
   splash?: Raw
-  /** A feed page (Home, Following): the left rail on wide screens, with this entry marked as the current one. */
-  rail?: 'home' | 'following'
+  /** A feed page (Home, Latest, Following): the left rail on wide screens, with this entry marked as the current one. */
+  rail?: 'home' | 'latest' | 'following'
   /** The page column: 780 by default, `wide` (the full window, a gutter either side), `narrow` (520, a form), or `none` when the body lays out its own columns. */
   width?: 'wide' | 'narrow' | 'none'
   /** A class on `<main>`. */
@@ -110,8 +111,8 @@ export function layout(opts: {
   const inner = opts.width === 'none' ? opts.body : html`<div class="wrap${opts.width ? ` ${opts.width}` : ''}">${opts.body}</div>`
   const viewer = opts.viewer
   const links = viewer
-    ? html`${nav('all', '/', 'Latest', 'hide-sm feedlink')}${nav('following', '/following', 'Following', 'feedlink')}<a class="join" href="/new">Post<span class="hide-xs"> a page</span></a>${bell(viewer.unread ?? 0, opts.nav === 'activity')}<a class="me" href="/me" aria-label="Your account, @${viewer.handle}">${avatar(viewer.handle, viewer.name)}</a>`
-    : html`${nav('all', '/', 'Latest', 'hide-sm feedlink')}<a href="/login">Sign in</a><a class="join" href="/about#agents">Post yours</a>`
+    ? html`${nav('all', '/', 'Home', 'hide-sm feedlink')}${nav('latest', '/latest', 'Latest', 'hide-sm feedlink')}${nav('following', '/following', 'Following', 'feedlink')}<a class="join" href="/new">Post<span class="hide-xs"> a page</span></a>${bell(viewer.unread ?? 0, opts.nav === 'activity')}<a class="me" href="/me" aria-label="Your account, @${viewer.handle}">${avatar(viewer.handle, viewer.name)}</a>`
+    : html`${nav('all', '/', 'Home', 'hide-sm feedlink')}${nav('latest', '/latest', 'Latest', 'hide-sm feedlink')}<a href="/login">Sign in</a><a class="join" href="/about#agents">Post yours</a>`
   return html`<!doctype html>
 <html lang="en">
 <head>

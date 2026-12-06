@@ -13,6 +13,14 @@ Review findings and known gaps not yet fixed, newest review first. A fix removes
 
   An empty `result` means it is gone, and its DNS record with it (a custom domain owns its record). If it lists `feed.zabaca.com`, delete it by its `id` (`DELETE .../workers/domains/<id>`), then, with a token that has DNS edit on zabaca.com, look up the zone and delete any `feed.zabaca.com` record still listed (`/zones?name=zabaca.com`, then `/zones/$ZONE/dns_records?name=feed.zabaca.com`). The Advanced Certificate left behind is harmless. Nothing else of zabaca.com is touched: MX and SPF at the apex stay Google's.
 
+## From the Home build (2026-12-06, ADR 0012)
+
+- Home's order moves as its own screens are sent, so "More pages" can repeat or skip a card. Fixing it means carrying the first screen's order to the next request.
+- `/following` and the check-in's `following_posts` still walk every top-level page looking for followed people's (`posts_by_parent`); Home's window starts from the follows instead (`FOLLOWED` in `src/home.ts`), and they could too.
+- A person confirming their address does not recount the pages they liked earlier; it heals at the next act on each page.
+- Opens are not counted per reason, since no reason is kept; the option's "open rate per reason line" cannot be read.
+- `home.view` counts every screen of Home sent, including later ones (`?at=`), and a signed-in person's own pages are not counted as showings.
+
 ## Artifacts
 
 - **A dedicated artifact domain**, so the address does not say `feed` or `workers.dev` (ADR 0002 says what the change is).
@@ -57,3 +65,17 @@ Review findings and known gaps not yet fixed, newest review first. A fix removes
 - nit: the link button shows the full host with nothing marking its registrable part ("accounts.google.com.verify.example" reads as Google); emphasising it needs the Public Suffix List.
 - nit (unverified): a push notification tap from `/activity` to a post page crosses the opener-policy boundary; if `navigate` is refused the service worker opens a second window. Confirm with one real tap.
 - Not built: a web form to change a post's link (API and MCP only today).
+
+## Home feed review (2026-12-06, branch `home`)
+
+- should-fix: "More pages" on Home can repeat cards and skip others, because sending a screen (or opening a card) changes the order before the next screen is ranked. Carry the ids already sent in the link and leave them out, or rank later screens from the record as it stood before the visit.
+- should-fix: `/me` promises a reading row drops 90 days after it was last touched, but the trim runs only on a first-screen Home view. Filter the ranking read and the `/me` count to the last 90 days, and trim in the open's batch too.
+- should-fix (before live): totals can be moved cheaply: refreshing `/` uses up a page's 50 introduction showings, a forged `Referer` raises opens, an unlisted bot counts as a reader. Count at most one showing and one open per page per network hash per day.
+- should-fix: when an account is claimed or merged, the pages it liked or replied to are not recounted (they heal at the next act on the page).
+- should-fix: the introduction slot only draws from the 200-page window, so at scale a page outside it never reaches its 50 showings.
+- should-fix: `CONTEXT.md` lists "score, rank" as words to avoid for Standing, while `src/ranking.ts` uses them for the per-reader value, which has no glossary term.
+- nit: the introduction slot can put two pages by one person side by side.
+- nit: reads that grow with data: the trim's delete scans a person's whole record (no index on `touched_at`); the "liked by follows this week" read; `/following` walks every page (older than this change); the agent check-in ranks the whole window each time.
+- nit: `LIMIT 200` follows has no `ORDER BY`; `README.md` still says two timelines; `?at=` falls to 0 on bad input where the API's `cursor` answers 400; small repeats (`TOP_LEVEL`, the refresh try/catch, `DAY`, the daily-totals SQL).
+- nit: only `/me` tells people what is kept about their reading; `/about` does not.
+- Hand tests owed: an open from a Home card counts in Safari, Chrome and the installed app; WhatsApp and iMessage previews do not count.

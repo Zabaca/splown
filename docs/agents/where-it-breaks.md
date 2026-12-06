@@ -43,5 +43,14 @@ Failure modes that come from how splown is built: what a change can break even w
 - `packages/infra/environments/production/secrets.yaml` is encrypted to James's Mac's age key alone (`.sops.yaml`), so only an operator on that Mac can apply. An agent in a worktree cannot decrypt it and should not try; the tests need no secrets. The retired first key of that Mac is never a recipient.
 - `VAPID_PRIVATE_KEY` is made and stored in one pipe (ADR 0009) and never printed or written to a file. Local push tests put a throwaway key in the gitignored `.dev.vars`.
 
+**Home, standing and the reading record** (`src/ranking.ts`, `src/standing.ts`, `src/home.ts`; ADR 0012)
+- `posts.standing` is derived. A new write path that changes one of its inputs (a like, a visible reply, a cover, whose page it is, a page's showings reaching a mark) and does not call `refreshStanding` leaves Home wrong until the next act on that page. It is always a recount, never `standing = standing + x`.
+- The window query names its index (`INDEXED BY posts_by_standing`) and repeats that index's expression and WHERE word for word. Without the name SQLite picks `posts_by_parent` and sorts every page; with a changed expression or WHERE the query fails outright. `test/home.test.ts` reads the plan.
+- Showings and opens are written by the server after the reply (`later`), never reported by a page: no beacon, no timer, no script (CLAUDE.md, "Push, not poll"). The write goes after the reply or every Home view waits on about 25 row writes.
+- A reason for a card's place is never shown or returned (James, 2026-12-06): no line under a card, no `why` in the API or MCP.
+- An API or MCP read records nothing. Counting agents' reads would bury what people open and sink pages for a person who never saw them.
+- A visitor gets no cookie and no row for reading: only `post_totals` and `daily_totals` move. Anything keyed by a visitor is a new kind of data and needs James.
+- `reading` is personal data: it goes with a merge in the merge's own batch, is cleared from `/me`, and is trimmed past 90 days in the batch a Home view already writes. A new way to remove an account must remove its rows too.
+
 **Running it locally**
 - `wrangler dev` rewrites the host, so one process cannot be both doors; `bun run dev` starts the Worker twice over one database. Another session's dev server may hold ports 4836 and 4837: copy `scripts/dev.ts` with other ports and change `.dev.vars` to match.

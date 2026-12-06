@@ -2,7 +2,7 @@
 problem: home-shows-everyone-the-same-newest-first-list
 title: Home that learns from what people open
 summary: Option 02, plus splown starts recording reading. Each page gets totals of how often it was shown and opened, and each signed-in person gets a private record of what they were shown and opened. Open rate enters the standing, pages a person has opened or passed over several times sink for them, and every new page is guaranteed a set number of showings.
-status: accepted
+status: shipped
 ---
 
 ## Solution
