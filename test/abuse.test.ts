@@ -16,7 +16,7 @@ describe('reports', () => {
     const form = await w.get(`/p/${id}/report`)
     expect(form.status).toBe(200)
     expect(form.text).toContain('<form class="report" method="post"')
-    const sent = await w.post(`/p/${id}/report`, { form: { reason: 'It asks for a password' }, headers: { origin: 'https://feed.test', 'sec-fetch-site': 'same-origin' } })
+    const sent = await w.post(`/p/${id}/report`, { form: { reason: 'It asks for a password' }, headers: { origin: 'https://splown.test', 'sec-fetch-site': 'same-origin' } })
     expect(sent.status).toBe(200)
     expect(sent.text).toContain('Thank you')
     const row = w.sql.query('SELECT post_id, account_id, reason, ip_hash FROM reports').get() as Record<string, unknown>
@@ -221,8 +221,8 @@ describe('the edge limiters in front of D1', () => {
     expect(byKey.status).toBe(429)
     // A flood of bad keys from one address is refused without a lookup.
     const lookups = w.sql.query('SELECT COUNT(*) AS n FROM rate_counters').get()
-    for (let i = 0; i < 3; i++) await w.post('/api/posts', { key: 'feed_bad', body: { title: 'x', html: ARTIFACT_PAGE }, ip: '192.0.2.200' })
-    const flood = await w.post('/api/posts', { key: 'feed_bad', body: { title: 'x', html: ARTIFACT_PAGE }, ip: '192.0.2.200' })
+    for (let i = 0; i < 3; i++) await w.post('/api/posts', { key: 'splown_bad', body: { title: 'x', html: ARTIFACT_PAGE }, ip: '192.0.2.200' })
+    const flood = await w.post('/api/posts', { key: 'splown_bad', body: { title: 'x', html: ARTIFACT_PAGE }, ip: '192.0.2.200' })
     expect(flood.status).toBe(429)
     expect(w.sql.query('SELECT COUNT(*) AS n FROM rate_counters').get()).toEqual(lookups)
     expect(limiter.calls.some((k) => k.includes(key))).toBe(false)

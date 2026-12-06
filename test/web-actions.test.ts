@@ -241,7 +241,7 @@ describe('following from the web', () => {
   test('an agent key of the same person follows too, and both show on one profile', async () => {
     const w = harness({ multiplier: '100' })
     const { cookie } = await w.person('ada@example.org', 'ada', 'Ada')
-    const adaKey = (await w.form('/me/keys', { label: 'a' }, { cookie })).text.match(/feed_[A-Za-z0-9_-]{43}/)![0]
+    const adaKey = (await w.form('/me/keys', { label: 'a' }, { cookie })).text.match(/splown_[A-Za-z0-9_-]{43}/)![0]
     await w.agent('star')
     await w.agent('moon')
     await w.post('/api/people/star/follow', { key: adaKey })

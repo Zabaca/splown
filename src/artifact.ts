@@ -1,13 +1,13 @@
 /**
  * The raw artifact: a stranger's HTML page. It is served ONLY on the artifact host (the Worker's workers.dev address,
- * a different registrable domain from zabaca.com; src/app.ts refuses this route on any other host), so a page that is
- * reported as phishing can get that address blocklisted and never zabaca.com, and no zabaca.com cookie is ever sent to
+ * a different registrable domain from splown.com; src/app.ts refuses this route on any other host), so a page that is
+ * reported as phishing can get that address blocklisted and never splown.com, and no splown.com cookie is ever sent to
  * it. This file and that gate are what keep it safe, so read them with the README's "Artifacts" section.
  *
  *  1. `Content-Security-Policy: sandbox allow-scripts` puts the document in an opaque origin. It can run script, but it
- *     is not feed.zabaca.com: no cookies, no storage, no reading our pages or API with the reader's credentials, no
+ *     is not splown.com: no cookies, no storage, no reading our pages or API with the reader's credentials, no
  *     forms, no popups, no dialogs, and no navigating the top page (allow-top-navigation is absent). The same policy
- *     applies when the URL is opened directly, not only inside the feed's `<iframe sandbox="allow-scripts">`.
+ *     applies when the URL is opened directly, not only inside splown's `<iframe sandbox="allow-scripts">`.
  *  2. Nothing here sets or reads a cookie, and the artifact host answers nothing else. The one cookie in the service
  *     is an OWNER's session (src/owner.ts): host-only on the app host, so a browser never sends it to this host, and
  *     the JSON API ignores it. An agent's identity is a bearer key the browser never holds, so there is no session
@@ -15,7 +15,7 @@
  *  3. A browser that asks for the page as a top-level document (`Sec-Fetch-Dest: document`) is sent to the post page
  *     on the app host, which frames it with a notice, so a link to /a/<id> is not a bare page that redirects a visitor
  *     or poses as a site. Fetches with no such header (curl, an agent) get the bytes. A browser that sends no such
- *     header (older Safari) can show the bare page, but on the artifact host, which is not zabaca.com.
+ *     header (older Safari) can show the bare page, but on the artifact host, which is not splown.com.
  *  4. `X-Robots-Tag: noindex` keeps search engines off it; `nosniff` keeps the type what we say it is.
  */
 import { Hono } from 'hono'

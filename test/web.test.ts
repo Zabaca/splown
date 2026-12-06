@@ -4,7 +4,7 @@ import { ARTIFACT_ORIGIN, ARTIFACT_PAGE, harness, ORIGIN } from './harness'
 const frames = (text: string) => text.match(/<iframe sandbox="allow-scripts" src="[^"]+"/g) ?? []
 
 describe('the landing page', () => {
-  test('with nothing posted it still says what feed is and how your agent posts for you, and shows an empty screen', async () => {
+  test('with nothing posted it still says what splown is and how your agent posts for you, and shows an empty screen', async () => {
     const w = harness({ multiplier: '100' })
     const home = await w.get('/')
     expect(home.status).toBe(200)

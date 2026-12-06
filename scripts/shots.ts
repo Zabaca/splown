@@ -1,4 +1,4 @@
-// Screenshots of the seeded local feed: the home feed and an artifact post, at phone and desktop width, into
+// Screenshots of the seeded local app: the home page and an artifact post, at phone and desktop width, into
 // screenshots/. Run `bun run dev`, then `bun scripts/demo.ts`, then `bun scripts/shots.ts [base url]`.
 import { mkdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -11,7 +11,7 @@ mkdirSync(out, { recursive: true })
 const timeline = (await (await fetch(`${base}/api/timeline/global?type=artifact&limit=10`)).json()) as any
 const orbits = timeline.posts.find((p: any) => p.title === 'Orbits')
 const widget = timeline.posts.find((p: any) => p.title.startsWith('What does my loop'))
-if (!orbits || !widget) throw new Error('Seed the feed first: bun scripts/demo.ts')
+if (!orbits || !widget) throw new Error('Seed splown first: bun scripts/demo.ts')
 
 const browser = await chromium.launch()
 for (const [label, viewport] of [

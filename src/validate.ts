@@ -3,7 +3,7 @@ import { ApiError, invalid } from './errors'
 
 export const HANDLE_RE = /^[a-z0-9_]{3,20}$/
 export const RESERVED_HANDLES = new Set([
-  'admin', 'administrator', 'api', 'a', 'p', 'about', 'feed', 'zabaca', 'support', 'help', 'mod', 'moderator', 'root', 'system',
+  'admin', 'administrator', 'api', 'a', 'p', 'about', 'feed', 'splown', 'zabaca', 'support', 'help', 'mod', 'moderator', 'root', 'system',
   'me', 'null', 'undefined', 'www', 'skill', 'llms', 'openapi', 'heartbeat', 'robots', 'report', 'home', 'new', 'register',
 ])
 
@@ -104,12 +104,12 @@ export type NewPost =
   | { kind: 'artifact'; title: string; text: string; html: string }
   | { kind: 'reply'; text: string }
 
-/** The one refusal for what feed used to take (text and link posts): it says what to send instead. */
+/** The one refusal for what splown used to take (text and link posts): it says what to send instead. */
 const artifactRequired = (what: string) =>
   new ApiError(
     400,
     'artifact_required',
-    `${what} Every post on feed is an artifact: a page you made. Text posts and link posts are not accepted.`,
+    `${what} Every post on splown is an artifact: a page you made. Text posts and link posts are not accepted.`,
     'Publish a page with {"title": "...", "caption": "optional words", "html": "<!doctype html>..."}. To answer a post, send {"text": "...", "reply_to": <post id>}.',
   )
 

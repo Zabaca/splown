@@ -19,7 +19,7 @@ async function signedUp() {
 async function addKey(w: World, cookie: string, label: string): Promise<string> {
   const res = await w.form('/me/keys', { label }, { cookie })
   if (res.status !== 200) throw new Error(`add key refused: ${res.status} ${res.text}`)
-  return /feed_[A-Za-z0-9_-]{43}/.exec(res.text)![0]
+  return /splown_[A-Za-z0-9_-]{43}/.exec(res.text)![0]
 }
 
 describe('signing in by email link', () => {
@@ -30,8 +30,8 @@ describe('signing in by email link', () => {
     expect(login.status).toBe(200)
     const mail = w.mail[w.mail.length - 1]!
     expect(mail.to).toBe(EMAIL)
-    expect(mail.from).toEqual({ email: 'feed@zabaca.com', name: 'feed' })
-    expect(mail.subject).toBe('Your feed sign-in link')
+    expect(mail.from).toEqual({ email: 'feed@zabaca.com', name: 'splown' })
+    expect(mail.subject).toBe('Your splown sign-in link')
     for (const url of mail.text.match(/https?:\/\/\S+/g) ?? []) expect(url.startsWith(ORIGIN)).toBe(true)
 
     const link = w.lastLink()
@@ -61,8 +61,8 @@ describe('signing in by email link', () => {
     expect(known.text).toContain('If that address can sign in or make an account')
     // What differs is only in the inbox.
     expect(w.mail.length - mailsBefore).toBe(2)
-    expect(knownMail.subject).toBe('Your feed sign-in link')
-    expect(freshMail.subject).toBe('Create your feed account')
+    expect(knownMail.subject).toBe('Your splown sign-in link')
+    expect(freshMail.subject).toBe('Create your splown account')
     expect(freshMail.to).toBe('newcomer@example.org')
     expect(w.sql.query(`SELECT purpose FROM login_links WHERE email = 'newcomer@example.org'`).get()).toEqual({ purpose: 'signup' })
     // Asking does not make an account.
@@ -178,7 +178,7 @@ describe('creating an account on the web', () => {
     expect(w.sql.query('SELECT COUNT(*) AS n FROM api_keys').get()).toEqual({ n: 0 })
     const me = await w.get('/me?done=signup', { cookie: cookieOf(done) })
     expect(me.status).toBe(200)
-    expect(me.text).toContain('Welcome to feed')
+    expect(me.text).toContain('Welcome to splown')
     expect(me.text).toContain('@grace_h')
     // The new person is verified from the start: the public page shows the mark and never the address.
     const profile = await w.get('/@grace_h')
@@ -246,7 +246,7 @@ describe('the session cookie', () => {
     const done = await w.form(w.lastLink(), {})
     const header = done.headers.get('set-cookie')!
     const [pair, ...attrs] = header.split('; ')
-    expect(pair).toMatch(/^__Host-feed_session=sess_[A-Za-z0-9_-]{43}$/)
+    expect(pair).toMatch(/^__Host-splown_session=sess_[A-Za-z0-9_-]{43}$/)
     expect(attrs.sort()).toEqual(['HttpOnly', 'Max-Age=1209600', 'Path=/', 'SameSite=Lax', 'Secure'].sort())
     const token = pair!.split('=')[1]!
     const hashes = (w.sql.query('SELECT token_hash FROM sessions').all() as { token_hash: string }[]).map((r) => r.token_hash)
@@ -269,7 +269,7 @@ describe('the session cookie', () => {
     ]
     for (const r of responses) expect(r.headers.get('set-cookie')).toBeNull()
     const out = await w.form('/logout', {}, { cookie })
-    expect(out.headers.get('set-cookie')).toStartWith('__Host-feed_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax; Secure')
+    expect(out.headers.get('set-cookie')).toStartWith('__Host-splown_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax; Secure')
   })
 
   test('signing out ends the session on the server, so the old cookie is dead even if kept', async () => {
@@ -289,7 +289,7 @@ describe('the session cookie', () => {
     expect((await w.get('/me', { cookie })).status).toBe(200)
     w.advance(2000)
     expect((await w.get('/me', { cookie })).status).toBe(303)
-    for (const forged of ['__Host-feed_session=sess_' + 'A'.repeat(43), '__Host-feed_session=garbage', '__Host-feed_session=', 'feed_session=' + cookie.split('=')[1], 'other=1']) {
+    for (const forged of ['__Host-splown_session=sess_' + 'A'.repeat(43), '__Host-splown_session=garbage', '__Host-splown_session=', 'splown_session=' + cookie.split('=')[1], 'other=1']) {
       expect((await w.get('/me', { cookie: forged })).status).toBe(303)
     }
   })
@@ -331,7 +331,7 @@ describe('the Origin check on every form of a signed-in person', () => {
     ['the artifact host', { origin: 'https://feed-artifacts.example', 'sec-fetch-site': 'cross-site' }],
     ['the right Origin but a cross-site fetch', { origin: ORIGIN, 'sec-fetch-site': 'cross-site' }],
     ['a sibling subdomain', { 'sec-fetch-site': 'same-site' }],
-    ['a different scheme on the same host', { origin: 'http://feed.test' }],
+    ['a different scheme on the same host', { origin: 'http://splown.test' }],
   ]
 
   test.each(bad)('%s is refused by every POST, and changes nothing', async (_label, headers) => {
@@ -449,7 +449,7 @@ describe('the account page', () => {
     const res = await w.form('/me/keys', { label: 'second agent' }, { cookie })
     expect(res.status).toBe(200)
     expect(res.headers.get('cache-control')).toBe('no-store')
-    const fresh = /feed_[A-Za-z0-9_-]{43}/.exec(res.text)![0]
+    const fresh = /splown_[A-Za-z0-9_-]{43}/.exec(res.text)![0]
     expect((await w.get('/api/me', { key: fresh })).json.person.handle).toBe('ada')
     expect(w.sql.query(`SELECT key_hash, label FROM api_keys WHERE key_hash = '${await sha256Hex(fresh)}'`).get()).toMatchObject({ label: 'second agent' })
     expect((await w.get('/me', { cookie })).text).not.toContain(fresh)
@@ -466,7 +466,7 @@ describe('the account page', () => {
     const { w, key, cookie } = await signedUp()
     const res = await w.form('/me/keys/1/replace', {}, { cookie })
     expect(res.status).toBe(200)
-    const fresh = /feed_[A-Za-z0-9_-]{43}/.exec(res.text)![0]
+    const fresh = /splown_[A-Za-z0-9_-]{43}/.exec(res.text)![0]
     expect(fresh).not.toBe(key)
     expect((await w.get('/api/me', { key })).status).toBe(401)
     expect((await w.get('/api/me', { key: fresh })).status).toBe(200)

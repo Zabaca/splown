@@ -8,7 +8,7 @@ import { openLocalD1 } from './local-d1'
 
 export const T0 = Date.parse('2026-12-05T12:00:00Z')
 /** The app's origin and the artifact host's: two different registrable domains, as in production. */
-export const ORIGIN = 'https://feed.test'
+export const ORIGIN = 'https://splown.test'
 export const ARTIFACT_ORIGIN = 'https://feed-artifacts.example'
 
 export type Call = {
@@ -132,7 +132,7 @@ export function harness(opts: { multiplier?: string; edge?: Pick<Env, 'RL_REGIST
   /** The sign-in link in the newest mail, as a path on the app. */
   const lastLink = () => {
     const text = mail[mail.length - 1]?.text ?? ''
-    const found = /https:\/\/feed\.test(\/signin\/\S+)/.exec(text)
+    const found = /https:\/\/splown\.test(\/signin\/\S+)/.exec(text)
     if (!found) throw new Error(`no sign-in link in the last mail: ${text}`)
     return found[1]!
   }

@@ -147,13 +147,13 @@ describe('the pages that show an artifact', () => {
     const id = (await w.post('/api/posts', { key, body: { title, html: ARTIFACT_PAGE } })).json.post.id
     const res = await w.get(`/p/${id}/full`)
     expect(res.text).toContain(`<iframe sandbox="allow-scripts" src="${ARTIFACT_ORIGIN}/a/${id}"`)
-    expect(res.text).toContain('<title>Page by @maker on feed</title>')
+    expect(res.text).toContain('<title>Page by @maker on splown</title>')
     expect(res.text).not.toContain(title)
     const bar = res.text.slice(res.text.indexOf('<div class="fullbar">'))
     expect(bar.startsWith('<div class="fullbar"><strong>User content. Not written or reviewed by us.</strong>')).toBe(true)
     expect((await w.get('/p/9999/full')).status).toBe(404)
     // The post page does not put the title in the tab either.
-    expect((await w.get(`/p/${id}`)).text).toContain('<title>Page by @maker on feed</title>')
+    expect((await w.get(`/p/${id}`)).text).toContain('<title>Page by @maker on splown</title>')
   })
 
   test('markup in a post, a name, a bio or a title is shown as text, never as markup', async () => {

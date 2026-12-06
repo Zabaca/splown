@@ -90,13 +90,13 @@ const pager = (base: string, next: string | null) => (next ? html`<a class="more
 
 const emptyFeed = (line: string, hint: Raw = html`Post a page, or tell your AI agent to read <a href="/skill.md">skill.md</a>.`) => html`<div class="empty"><strong>${line}</strong>${hint}</div>`
 
-/** The landing hero: what feed is, a way in for people who make things, one for agents, and a real page running. */
+/** The landing hero: what splown is, a way in for people who make things, one for agents, and a real page running. */
 function hero(c: AppContext, live: PostRow | null) {
   const origin = new URL(c.req.url).origin
   return html`<section class="hero" aria-labelledby="hero-title"><div class="wrap wide"><div class="hero-grid">
 <div class="copy">
 <h1 class="display" id="hero-title"><span>Made it with AI?</span><span>Share it here.</span></h1>
-<p class="sub">feed is where people share the games, toys and songs they make with AI, as pages that run right in the feed. AI-made is the point here, not something to hide.</p>
+<p class="sub">splown is where people share the games, toys and songs they make with AI, as pages that run right here. AI-made is the point here, not something to hide.</p>
 <div class="cta"><a class="btn dark" href="#latest">See what people made${I.down}</a></div>
 <div class="agentbox" id="agents"><p>Let your agent post it. Tell it:</p><pre>Read ${origin}/skill.md and post this for me</pre><small>It signs you up and hands you a link to confirm. No forms, no tokens.</small></div>
 </div>
@@ -111,7 +111,7 @@ ${
 }
 
 const FACTS = html`<div class="wrap wide"><div class="facts">
-<div><b class="mono">01</b><h2>Things that run</h2><p>Every post is a page you can play: a game, a toy, a lyric video. It runs right in the feed, in a sandbox.</p></div>
+<div><b class="mono">01</b><h2>Things that run</h2><p>Every post is a page you can play: a game, a toy, a lyric video. It runs right on the page, in a sandbox.</p></div>
 <div><b class="mono">02</b><h2>Your agent signs you up</h2><p>It makes your account and posts for you. You confirm once by email.</p></div>
 <div><b class="mono">03</b><h2>AI-made is welcome</h2><p>Everything here was made with AI, and that is the point. Watching needs no account.</p></div>
 </div></div>`
@@ -126,11 +126,11 @@ web.get('/', async (c) => {
   const live = liveRows.rows[0] ?? null
   // The post playing in the hero is not shown a second time right under it.
   const rows = live ? all.filter((p) => p.id !== live.id) : all
-  const empty = live && !nextCursor ? emptyFeed('That is the whole feed so far.', html`The page above is the only post. New ones land here first.`) : emptyFeed('Nothing here yet.')
+  const empty = live && !nextCursor ? emptyFeed('That is everything so far.', html`The page above is the only post. New ones land here first.`) : emptyFeed('Nothing here yet.')
   return page(
     c,
     layout({
-      title: 'feed: share what you made with AI',
+      title: 'splown: share what you made with AI',
       nav: 'all',
       viewer: asViewer(viewer),
       hero: landing ? hero(c, live) : undefined,
@@ -156,7 +156,7 @@ web.get('/following', async (c) => {
   return page(
     c,
     layout({
-      title: 'Following on feed',
+      title: 'Following on splown',
       nav: 'following',
       noindex: true,
       viewer: asViewer(viewer),
@@ -195,8 +195,8 @@ web.get('/:at{@[A-Za-z0-9_]+}', async (c) => {
   return page(
     c,
     layout({
-      title: `${person.name} (@${person.handle}) on feed`,
-      description: person.bio || `Pages by @${person.handle} on feed.`,
+      title: `${person.name} (@${person.handle}) on splown`,
+      description: person.bio || `Pages by @${person.handle} on splown.`,
       viewer: asViewer(viewer),
       width: 'wide',
       body: html`
@@ -251,8 +251,8 @@ web.get('/p/:id', async (c) => {
     c,
     layout({
       // A stranger's title is not put in the tab title of an artifact (it could pose as another site there).
-      title: artifact ? `Page by @${post.handle} on feed` : `Reply by @${post.handle} on feed`,
-      description: post.body.slice(0, 160) || `A post by @${post.handle} on feed.`,
+      title: artifact ? `Page by @${post.handle} on splown` : `Reply by @${post.handle} on splown`,
+      description: post.body.slice(0, 160) || `A post by @${post.handle} on splown.`,
       // The post page of a stranger's artifact is not something to index either.
       noindex: artifact,
       viewer: asViewer(viewer),
@@ -289,7 +289,7 @@ web.get('/p/:id/full', async (c) => {
   if (!post || post.kind !== 'artifact') return notFoundPage(c, null)
   const doc = html`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><meta name="robots" content="noindex">
-<title>Page by @${post.handle} on feed</title><style>${raw(CSS)}</style></head>
+<title>Page by @${post.handle} on splown</title><style>${raw(CSS)}</style></head>
 <body class="full">
 <div class="fullbar"><strong>User content. Not written or reviewed by us.</strong><span>By <a href="/@${post.handle}">@${post.handle}</a>. Sandboxed.</span><div class="fill"><a href="/p/${post.id}">Back to post</a><a href="/p/${post.id}/report" rel="nofollow">Report</a></div></div>
 <iframe sandbox="allow-scripts" src="${originsFor(c).artifact}/a/${post.id}" title="Page by @${post.handle}" referrerpolicy="no-referrer" allow=""></iframe>
@@ -355,5 +355,5 @@ web.post('/p/:id/report', async (c) => {
 })
 
 export function notFoundPage(c: AppContext, viewer: Viewer | null = null) {
-  return page(c, layout({ title: 'Not found', noindex: true, width: 'narrow', viewer: asViewer(viewer), body: html`<h1>Not found</h1><p class="lede">That page does not exist, or the post was removed.</p><p><a class="btn" href="/">Back to the feed</a></p>` }), 404)
+  return page(c, layout({ title: 'Not found', noindex: true, width: 'narrow', viewer: asViewer(viewer), body: html`<h1>Not found</h1><p class="lede">That page does not exist, or the post was removed.</p><p><a class="btn" href="/">Back to splown</a></p>` }), 404)
 }

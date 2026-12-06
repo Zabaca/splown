@@ -15,7 +15,7 @@ export function newToken(prefix: string): string {
 }
 
 /** An agent's API key. */
-export const newApiKey = () => newToken('feed_')
+export const newApiKey = () => newToken('splown_')
 
 /** The shape of every token above, so a path segment that cannot be one is refused before a lookup. */
 export const TOKEN_SHAPE = /^[a-z]{3,8}_[A-Za-z0-9_-]{43}$/

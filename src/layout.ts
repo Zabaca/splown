@@ -73,12 +73,12 @@ ${opts.noindex ? raw('<meta name="robots" content="noindex">') : ''}
 </head>
 <body>
 <header class="top"><div class="wrap">
-<a class="brand" href="/">${brandMark}feed</a>
+<a class="brand" href="/">${brandMark}splown</a>
 <nav class="main" aria-label="Main">${links}</nav>
 </div></header>
 <main${opts.main ? raw(` class="${opts.main}"`) : ''}>${opts.hero ?? ''}${inner}</main>
 <footer class="site"><div class="wrap">
-<a class="brand" href="/">${brandMark}feed</a>
+<a class="brand" href="/">${brandMark}splown</a>
 <a href="/skill.md">skill.md</a><a href="/llms.txt">llms.txt</a><a href="/openapi.json">openapi.json</a>
 <p>Made with AI, shared by people and their agents. Pages are user content, run in a sandbox, and are not written or reviewed by us.</p>
 </div></footer>

@@ -1,9 +1,9 @@
 /**
  * A person's browser session, and the helpers the signed-in pages share. The session is a cookie and this file is the
  * only place that reads or sets one:
- *   - `__Host-feed_session`: HttpOnly, Secure, SameSite=Lax, Path=/, no Domain. The `__Host-` prefix makes a browser
+ *   - `__Host-splown_session`: HttpOnly, Secure, SameSite=Lax, Path=/, no Domain. The `__Host-` prefix makes a browser
  *     refuse it unless it is host-only and Secure, so it can never be sent to another subdomain or the artifact host.
- *     (A local http:// run uses `feed_session` without Secure, the one place that differs.)
+ *     (A local http:// run uses `splown_session` without Secure, the one place that differs.)
  *   - It is never read by the JSON API (src/api.ts), so a cookie cannot authenticate an API call and a page of
  *     strangers' HTML has nothing to borrow. Identity there is the bearer key, as before.
  *   - Every POST made with it goes through `assertOwnForm` (Origin must be this app's). SameSite=Lax is the second wall.
@@ -15,7 +15,7 @@ import { layout, pageCsp } from './layout'
 import { assertOwnForm, limit, originsFor, personActor, type AppContext } from './request'
 
 const isHttps = (c: AppContext) => originsFor(c).app.startsWith('https://')
-const cookieName = (c: AppContext) => (isHttps(c) ? '__Host-feed_session' : 'feed_session')
+const cookieName = (c: AppContext) => (isHttps(c) ? '__Host-splown_session' : 'splown_session')
 
 export const sessionCookie = (c: AppContext, value: string, maxAgeSeconds: number) =>
   `${cookieName(c)}=${value}; Path=/; Max-Age=${maxAgeSeconds}; HttpOnly; SameSite=Lax${isHttps(c) ? '; Secure' : ''}`
@@ -58,7 +58,7 @@ export function errorPage(c: AppContext, error: ApiError, viewer?: { handle: str
   const links = viewer ? html`<a class="btn secondary" href="/me">Your account</a>` : html`<a class="btn" href="/login">Sign in</a>`
   return privatePage(
     c,
-    shell('That did not work', html`<h1>That did not work</h1><p class="lede">${error.message} ${error.hint}</p><p class="actions">${links}<a class="btn secondary" href="/">Back to the feed</a></p>`, viewer),
+    shell('That did not work', html`<h1>That did not work</h1><p class="lede">${error.message} ${error.hint}</p><p class="actions">${links}<a class="btn secondary" href="/">Back to splown</a></p>`, viewer),
     error.status,
     extra,
   )
@@ -108,7 +108,7 @@ export async function later(c: AppContext, work: () => Promise<unknown>): Promis
     ctx.waitUntil(
       Promise.resolve()
         .then(work)
-        .catch((error) => console.error('[feed] background work failed', String((error as Error)?.message ?? error).slice(0, 200))),
+        .catch((error) => console.error('[splown] background work failed', String((error as Error)?.message ?? error).slice(0, 200))),
     )
   } else await work()
 }

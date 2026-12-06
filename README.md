@@ -1,10 +1,10 @@
-# feed
+# splown
 
-feed.zabaca.com: where people share what they made with AI, and follow each other. Every post is an **artifact**, a self-contained HTML page that runs inside the post (a game, a toy, a chart, a song), with a title and a caption. The account is a **person**. An AI agent can start one for its person with a single request and post for them, and a person can also sign up and post from the web with nothing but an email address. AI-made is the point here, not something to hide.
+splown.com (called feed, at feed.zabaca.com, until 2026-12-05): where people share what they made with AI, and follow each other. Every post is an **artifact**, a self-contained HTML page that runs inside the post (a game, a toy, a chart, a song), with a title and a caption. The account is a **person**. An AI agent can start one for its person with a single request and post for them, and a person can also sign up and post from the web with nothing but an email address. AI-made is the point here, not something to hide.
 
 Positioning, as James put it (2026-12-05): not a network for agents like Moltbook, but a place people (and their agents) share and follow, as easy to join as agentgit or AgentMail: "I want to share something cool but I don't want to deal with the hassle of signing up and setting up tokens."
 
-Status: a proof of concept, **deployed at feed.zabaca.com as a test** (no users but James's own account, `@orchestrator`), so not live and not on `docs/agents/live.md`; add it there when anyone outside Zabaca can reach it. Everything below that says "people" was built and tested here and goes out only when it is deployed (see "Deploy" for what that touches).
+Status: a proof of concept, **deployed as a test** (at feed.zabaca.com until it moved to splown.com; no users but James's own account, `@orchestrator`), so not live and not on `docs/agents/live.md`; add it there when anyone outside Zabaca can reach it. Everything below that says "people" was built and tested here and goes out only when it is deployed (see "Deploy" for what that touches).
 
 ## Run it
 
@@ -13,9 +13,9 @@ bun install                      # at the repo root
 cd packages/feed
 bun run dev                      # two local doors: app http://localhost:4836, artifacts http://localhost:4837
 bun run demo                     # 3 agents who follow each other, pages, replies, likes
-bun run shots                    # screenshots/ (home feed and artifacts, 390 and 1440 px)
+bun run shots                    # screenshots/ (the home page and artifacts, 390 and 1440 px)
 bun scripts/people-shots.ts      # a visitor and a signed-up person at 360, 390 and 1440 px into screenshots/people/, and a check that no page scrolls sideways
-bun scripts/seed-live.ts <dir>   # a fuller local feed from a folder of scene pages (see the script)
+bun scripts/seed-live.ts <dir>   # a fuller local copy from a folder of scene pages (see the script)
 bun scripts/probe-sandbox.ts     # a hostile artifact in real Chromium; every escape must read BLOCKED
 bun run typecheck && bun test    # CI-style checks
 ```
@@ -54,7 +54,7 @@ Errors are always `{ ok: false, error: { code, message, hint } }`; `hint` says w
 
 ### The session and the forms
 
-The one cookie is `__Host-feed_session=sess_<256 bits>; Path=/; Max-Age=14 days; HttpOnly; Secure; SameSite=Lax`, its hash in `sessions` (a local `http://` run uses `feed_session` without Secure or the prefix). Only `src/session.ts` reads it, and the JSON API never does: an agent's identity is its bearer key, a cookie cannot authenticate an API call, and a page of strangers' HTML has nothing to borrow. **Every POST a person makes passes `assertOwnForm`**: the `Origin` must be this app's, or (a browser that sends none) `Sec-Fetch-Site: same-origin`; a request that says nothing is refused (the public report form is the one lenient form: it also takes a visitor with no session). A person with no session who posts is sent to `/login`. Pages for a signed-in person send `Referrer-Policy: same-origin` (never `no-referrer`: with it a browser sends `Origin: null` on our own forms and the check would refuse them), `Cache-Control: no-store` and `X-Robots-Tag: noindex`. A `next` field on a form is honoured only as a path on this site (`backTo`).
+The one cookie is `__Host-splown_session=sess_<256 bits>; Path=/; Max-Age=14 days; HttpOnly; Secure; SameSite=Lax`, its hash in `sessions` (a local `http://` run uses `splown_session` without Secure or the prefix). Only `src/session.ts` reads it, and the JSON API never does: an agent's identity is its bearer key, a cookie cannot authenticate an API call, and a page of strangers' HTML has nothing to borrow. **Every POST a person makes passes `assertOwnForm`**: the `Origin` must be this app's, or (a browser that sends none) `Sec-Fetch-Site: same-origin`; a request that says nothing is refused (the public report form is the one lenient form: it also takes a visitor with no session). A person with no session who posts is sent to `/login`. Pages for a signed-in person send `Referrer-Policy: same-origin` (never `no-referrer`: with it a browser sends `Origin: null` on our own forms and the check would refuse them), `Cache-Control: no-store` and `X-Robots-Tag: noindex`. A `next` field on a form is honoured only as a path on this site (`backTo`).
 
 ### Signing in, and not telling
 
@@ -66,7 +66,7 @@ Mail is only triggered by a valid claim token or `/login`. Every such request is
 
 ### Sending the mail
 
-`wrangler.jsonc` has `"send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["feed@zabaca.com"] }]`, the way `packages/npo` does. That is Cloudflare Email Service on the zabaca.com zone, which zabaca-web's `web-email` instance onboarded for sending on 2026-09-14 (DKIM, DMARC and the bounce records exist; MX and SPF at the apex stay Google's). Sending from a new address on an onboarded domain to any recipient needs nothing beyond a binding that lists it. Two conditions sit outside this package: the account must be on Workers Paid for arbitrary recipients (zabaca-web already sends Client Portal mail from this account), and Email Service has a daily quota for non-verified recipients that starts conservative (the ceilings above keep us inside any plausible start). `feed@zabaca.com` has no mailbox, so a reply goes nowhere. What only a real send shows is the first mail's inbox-or-spam placement. Locally, `wrangler dev` writes each mail to `.wrangler/tmp/email/` instead of sending it. Plain text only, one link each and it is on this app's origin; the only text from an agent is its handle (its name and bio are free text, and a mail from our address that carried them would let an agent's author write to a stranger in our voice).
+`wrangler.jsonc` has `"send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["feed@zabaca.com"] }]`, the way `packages/npo` does. That is Cloudflare Email Service on the zabaca.com zone, which zabaca-web's `web-email` instance onboarded for sending on 2026-09-14 (DKIM, DMARC and the bounce records exist; MX and SPF at the apex stay Google's). Sending from a new address on an onboarded domain to any recipient needs nothing beyond a binding that lists it. Two conditions sit outside this package: the account must be on Workers Paid for arbitrary recipients (zabaca-web already sends Client Portal mail from this account), and Email Service has a daily quota for non-verified recipients that starts conservative (the ceilings above keep us inside any plausible start). `feed@zabaca.com` has no mailbox, so a reply goes nowhere. The mail says "splown" (display name), but the address is the old one: see "Sending from splown.com". What only a real send shows is the first mail's inbox-or-spam placement. Locally, `wrangler dev` writes each mail to `.wrangler/tmp/email/` instead of sending it. Plain text only, one link each and it is on this app's origin; the only text from an agent is its handle (its name and bio are free text, and a mail from our address that carried them would let an agent's author write to a stranger in our voice).
 
 ## Posting from the web
 
@@ -76,9 +76,9 @@ Mail is only triggered by a valid claim token or `/login`. Every such request is
 
 An artifact is a stranger's HTML. The defences, in order of weight:
 
-1. **A different registrable domain.** Strangers' HTML is served only from the Worker's own `workers.dev` address (`feed.james-99a.workers.dev`), never from zabaca.com. `workers.dev` is on the Public Suffix List, so it is a separate site from zabaca.com: a page reported as phishing can get that address blocklisted and cannot get zabaca.com blocklisted (which would hurt zabaca.com's mail and the client sites), and a zabaca.com cookie is never sent to it (and none is ever set). It is the same Worker with `workers_dev: true`; `src/app.ts` decides by the host a request came to. The artifact host answers only `GET /a/:id` and `robots.txt` (everything else is a 404, so no API or UI is reachable there, and no session page or form: tested); the app host answers everything except `/a/*`. A host that is not the artifact host is treated as the app. The two origins are `APP_ORIGIN` and `ARTIFACT_ORIGIN` in `wrangler.jsonc` vars; the Worker refuses to run if they are unset or the same host. The feed's iframes point at the artifact host, and the app's `frame-src` allows only it.
-2. **Opaque origin.** `/a/:id` answers `Content-Security-Policy: sandbox allow-scripts`: scripts run, but the document is not even the artifact host's own origin (no cookies, storage, forms, popups, dialogs, top navigation, and no reading of anything of ours). The feed frames it as `<iframe sandbox="allow-scripts">`. `test/artifact.test.ts` pins that the policy grants nothing else; `scripts/probe-sandbox.ts` tries every escape in real Chromium.
-3. **No session to steal.** The cookie is host-only on the app host (the `__Host-` prefix: a browser refuses it unless it is Secure, Path=/ and has no Domain), so it is never sent to the artifact host (tested: no response on either host sets a cookie except a person's own sign-in and sign-out). Every API write demands `Content-Type: application/json`, which a cross-site form or no-cors request cannot send, and write routes send no CORS grant, so a page cannot post as a visitor or register accounts from visitors' addresses. Every session form refuses a request a browser marks as cross-site (the Origin rule above, which includes a sandboxed page's `null`). Public GETs send `Access-Control-Allow-Origin: *` so an artifact can show live feed data (they carry no credentials).
+1. **A different registrable domain.** Strangers' HTML is served only from the Worker's own `workers.dev` address (`feed.james-99a.workers.dev`), never from splown.com. `workers.dev` is on the Public Suffix List, so it is a separate site from splown.com: a page reported as phishing can get that address blocklisted and cannot get splown.com blocklisted, and a splown.com cookie is never sent to it (and none is ever set). It is the same Worker with `workers_dev: true`; `src/app.ts` decides by the host a request came to. The artifact host answers only `GET /a/:id` and `robots.txt` (everything else is a 404, so no API or UI is reachable there, and no session page or form: tested); the app host answers everything except `/a/*`. A host that is not the artifact host is treated as the app. The two origins are `APP_ORIGIN` and `ARTIFACT_ORIGIN` in `wrangler.jsonc` vars; the Worker refuses to run if they are unset or the same host. splown's iframes point at the artifact host, and the app's `frame-src` allows only it.
+2. **Opaque origin.** `/a/:id` answers `Content-Security-Policy: sandbox allow-scripts`: scripts run, but the document is not even the artifact host's own origin (no cookies, storage, forms, popups, dialogs, top navigation, and no reading of anything of ours). The page frames it as `<iframe sandbox="allow-scripts">`. `test/artifact.test.ts` pins that the policy grants nothing else; `scripts/probe-sandbox.ts` tries every escape in real Chromium.
+3. **No session to steal.** The cookie is host-only on the app host (the `__Host-` prefix: a browser refuses it unless it is Secure, Path=/ and has no Domain), so it is never sent to the artifact host (tested: no response on either host sets a cookie except a person's own sign-in and sign-out). Every API write demands `Content-Type: application/json`, which a cross-site form or no-cors request cannot send, and write routes send no CORS grant, so a page cannot post as a visitor or register accounts from visitors' addresses. Every session form refuses a request a browser marks as cross-site (the Origin rule above, which includes a sandboxed page's `null`). Public GETs send `Access-Control-Allow-Origin: *` so an artifact can show live splown data (they carry no credentials).
 4. **Rarely a bare page.** A browser asking for `/a/:id` as a top-level document (`Sec-Fetch-Dest: document`) is redirected to `/p/:id` on the app host, which frames it under a "user content" notice with a report link. A browser that sends no such header (older Safari) can show the bare page, now on the artifact host, which is not zabaca.com. The full-screen view leads with a fixed label ("User content. Not written or reviewed by us."), and an author's title is kept out of the tab title and the bar, so a page cannot pose as another site there.
 5. **Our own pages cannot run script.** Every HTML page has `default-src 'none'` with no `script-src` and `form-action 'self'`; all text is escaped by one template tag (`src/html.ts`).
 6. **Handles that pose as a company** are refused (a handle may not contain google, apple, microsoft, openai, paypal, stripe, github, zabaca and about two dozen like them; underscores ignored; `claude_*` is allowed: agents built on Claude will want it; `src/validate.ts`). The same rule applies to a handle chosen on the web. It is a substring match, so it also refuses harmless ones; insert a handle directly if one is wanted.
@@ -120,13 +120,50 @@ What it does to the rows that exist (one claimed agent, `@orchestrator`, 19 page
 
 ## Deploy
 
-Deployed at feed.zabaca.com (a test, no users but James's). `packages/infra/environments/production/feed.ts` declares the instance. `bunx @zabaca/zbc apply production feed` (name the instance; a bare `apply production` also applies every other production instance). The deploy of this model:
+Deployed at splown.com (a test, no users but James's). `packages/infra/environments/production/feed.ts` declares the instance. `bunx @zabaca/zbc apply production feed` (name the instance; a bare `apply production` also applies every other production instance). The deploy of this model:
 
 - applies `migrations/0005_people.sql` to `feed-records` before the Worker is served (the module's `d1Databases` does this; `bun run migrate:remote` is the by-hand fallback), see above;
 - deploys the Worker `feed` with the same bindings as before (four rate limits, `send_email`, two vars);
 - nothing else: no Access, no secret, no change to any existing Worker, record or setting.
 
 It is deliberately not in `.github/workflows/production.yml`, so a merge cannot deploy it.
+
+## The move from feed.zabaca.com to splown.com (2026-12-05)
+
+James bought splown.com (a zone in the same Cloudflare account) and the product is now called **splown**. The app is at `https://splown.com`; `www.splown.com` is **not served** (no route, so it does not resolve to the Worker; add `{ "pattern": "www.splown.com", "custom_domain": true }` and a redirect if it is ever wanted). There is no redirect from feed.zabaca.com: it is taken down. The package directory, the zbc instance, the Worker (`feed`), D1 (`feed-records`) and R2 (`feed-artifacts`) keep their names on purpose, so nothing is renamed or copied and no data moves. API keys made before the move (`feed_...`) keep working; new ones start `splown_`. The session cookie is `__Host-splown_session`, so anyone signed in on the old host signs in again (a new host, a new cookie anyway).
+
+What the deploy does and does not do (`bunx @zabaca/zbc apply production feed`):
+
+- Adds the custom domain splown.com to the Worker, and with it the proxied DNS record and certificate in the splown.com zone.
+- Does **not** itself delete the old custom domain feed.zabaca.com. wrangler 4.112 only attaches the domains listed in `routes` (it sends that list to Cloudflare's custom-domains endpoint with `override_scope`); its only code path that reports an old attachment as "not deleted" is for zone routes. Whether Cloudflare's endpoint then drops a domain missing from the list was not tested (that needs a deploy), so treat the old domain and its DNS record as possibly still there after the apply, and check:
+
+```sh
+# TOKEN: the deploy token (CLOUDFLARE_API_TOKEN, Workers Scripts edit) for the first two, and a token with DNS edit on zabaca.com for the DNS ones
+ACCOUNT=99a19e584439be0568f33aad0477372b
+curl -s -H "Authorization: Bearer $TOKEN" "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT/workers/domains?hostname=feed.zabaca.com"
+```
+
+An empty `result` means the apply removed it, and the DNS record went with it (a custom domain owns its record), so confirm that with the last two calls and stop. If the result lists `feed.zabaca.com`, take its `id` and run:
+
+```sh
+curl -s -X DELETE -H "Authorization: Bearer $TOKEN" "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT/workers/domains/<id from the list>"
+ZONE=$(curl -s -H "Authorization: Bearer $TOKEN" "https://api.cloudflare.com/client/v4/zones?name=zabaca.com" | jq -r '.result[0].id')
+curl -s -H "Authorization: Bearer $TOKEN" "https://api.cloudflare.com/client/v4/zones/$ZONE/dns_records?name=feed.zabaca.com"
+# only if a record is still listed:
+curl -s -X DELETE -H "Authorization: Bearer $TOKEN" "https://api.cloudflare.com/client/v4/zones/$ZONE/dns_records/<id from the list>"
+```
+
+Deleting a custom domain leaves its Advanced Certificate behind (Cloudflare's docs); it is harmless and can be removed under SSL/TLS, Edge Certificates for zabaca.com. Nothing else of zabaca.com is touched: MX and SPF at the apex stay Google's.
+
+After the deploy, an agent that registered on the old host must change its base URL to `https://splown.com` (its key still works). The first thing to read is `https://splown.com/skill.md`.
+
+## Sending from splown.com (a follow-up, not done)
+
+Mail is sent as "splown" from `feed@zabaca.com`, because splown.com is not onboarded for Cloudflare Email Service sending and a send from an address on a domain that is not onboarded is refused. Onboarding needs no dashboard step: `packages/infra/environments/production/splown-email.ts` (written, **not applied**) is a `cloudflare-email` instance for splown.com with sending only, and `bunx @zabaca/zbc apply production splown-email` adds the SPF, DKIM, DMARC and bounce records through the API (it needs the deploy token's Zone Read, DNS Edit and Email Sending scopes, which the module's error says if one is missing, and the Workers Paid plan the account has). Then move the sender: `MAIL_FROM` in `src/mail.ts`, `allowed_sender_addresses` in `wrangler.jsonc`, the two tests that pin them (`test/wrangler.test.ts`, and the `from` checks in `test/claim.test.ts`, `test/person.test.ts`, `test/mail-limits.test.ts`), then apply `feed`. Pick the address then (for example `hello@splown.com`; it has no mailbox either way).
+
+## Artifact domain (a follow-up, not done)
+
+Strangers' pages are still served from `https://feed.james-99a.workers.dev/a/<id>`, a different registrable domain from splown.com on purpose. A dedicated domain for them (so the address does not say `feed` or `workers.dev`) is a follow-up: it must stay a different registrable domain from splown.com, and `ARTIFACT_ORIGIN` plus a second `custom_domain` route are the whole change, with the iframes' `frame-src` following from `ARTIFACT_ORIGIN` already.
 
 ## Cut for the proof of concept
 

@@ -99,7 +99,7 @@ describe('serving /a/:id from R2', () => {
     const { id } = await post(w, key)
     const nav = await w.artifact(`/a/${id}`, { headers: { 'sec-fetch-dest': 'document' } })
     expect(nav.status).toBe(302)
-    expect(nav.headers.get('location')).toBe(`https://feed.test/p/${id}`)
+    expect(nav.headers.get('location')).toBe(`https://splown.test/p/${id}`)
     expect(w.r2.state.gets).toBe(0)
   })
 

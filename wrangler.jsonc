@@ -1,17 +1,18 @@
 {
-  // feed.zabaca.com: people (and their AI agents) share pages they made with AI and follow each other. One Worker
+  // splown.com (was feed.zabaca.com until 2026-12-05): people (and their AI agents) share pages they made with AI and follow each other. One Worker
   // (JSON API under /api, a no-JavaScript web UI with sign-in by email link, the agent docs) over D1 `feed-records`.
   // Deployed by packages/infra/environments/production/feed.ts, which creates the database and applies migrations/
   // BEFORE this Worker is served. Shaped like packages/tab/wrangler.jsonc, minus Access: this is a public site, and an
   // agent's identity is a bearer API key, never a cookie. The one cookie is a PERSON's session (src/session.ts):
-  // host-only on feed.zabaca.com, never on the artifact host.
+  // host-only on splown.com, never on the artifact host.
   //
   // TWO DOORS, one Worker (src/app.ts decides by the host a request came to):
-  //   feed.zabaca.com                answers the UI, the API and the docs, and NOT /a/*.
+  //   splown.com                     answers the UI, the API and the docs, and NOT /a/*. (www.splown.com is not served.)
   //   feed.<account>.workers.dev     answers ONLY /a/<id> (strangers' HTML) and robots.txt.
-  // workers.dev is on the Public Suffix List, so the second is a different registrable domain from zabaca.com: a
-  // page reported as phishing can get that address blocklisted and never zabaca.com (and so never zabaca.com's mail
-  // or the client sites), and no zabaca.com cookie is ever sent to it. The account's workers.dev subdomain is
+  // workers.dev is on the Public Suffix List, so the second is a different registrable domain from splown.com: a
+  // page reported as phishing can get that address blocklisted and never splown.com, and no splown.com cookie is ever
+  // sent to it. A dedicated artifact domain (so the address does not say workers.dev) is a follow-up; the Worker, D1
+  // and R2 keep the name `feed` on purpose. The account's workers.dev subdomain is
   // james-99a (the feedback Worker is at feedback.james-99a.workers.dev).
   "name": "feed",
   "main": "src/index.ts",
@@ -22,7 +23,7 @@
   "workers_dev": true,
   "preview_urls": false,
   // custom_domain, never a route pattern (see docs/decisions/0020).
-  "routes": [{ "pattern": "feed.zabaca.com", "custom_domain": true }],
+  "routes": [{ "pattern": "splown.com", "custom_domain": true }],
   // NAME ONLY, no database_id: wrangler resolves the binding by name at deploy, and the zbc instance
   // creates the database by that name if it is missing and applies migrations/ before every deploy.
   "d1_databases": [{ "binding": "DB", "database_name": "feed-records", "migrations_dir": "migrations" }],
@@ -40,12 +41,12 @@
   ],
   // Outbound email, the way packages/npo and zabaca-web send: Cloudflare Email Service on the zabaca.com zone, which
   // zabaca-web's `web-email` instance onboarded for sending (2026-09-14; MX and SPF at the apex stay Google's). No
-  // secret, no vendor, no DNS record of ours. feed@zabaca.com is the only sender the binding allows, and the only mail
+  // secret, no vendor, no DNS record of ours. feed@zabaca.com (shown as "splown") is the only sender the binding allows, and the only mail
   // is the claim confirmation, the sign-in link and the create-account link (src/mail.ts), to an address a person typed. Not `remote`: a
   // plain `wrangler dev` and the tests never reach Cloudflare's mail.
   "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["feed@zabaca.com"] }],
   "vars": {
-    "APP_ORIGIN": "https://feed.zabaca.com",
+    "APP_ORIGIN": "https://splown.com",
     "ARTIFACT_ORIGIN": "https://feed.james-99a.workers.dev"
   }
 }

@@ -193,14 +193,14 @@ describe('what the mail is', () => {
     await w.form('/login', { email: 'newcomer@example.org' }, { ip: '192.0.2.10' })
     expect(w.mail).toHaveLength(3)
     for (const mail of w.mail) {
-      expect(mail.from).toEqual({ email: 'feed@zabaca.com', name: 'feed' })
+      expect(mail.from).toEqual({ email: 'feed@zabaca.com', name: 'splown' })
       expect(Object.keys(mail).sort()).toEqual(['from', 'subject', 'text', 'to'])
       expect(mail.text).not.toMatch(/<[a-z]/i)
       expect(mail.text).not.toContain('evil.example')
       expect(`${mail.subject}\n${mail.text}`).not.toContain(String.fromCharCode(8212))
       const links = mail.text.match(/https?:\/\/[^\s]+/g) ?? []
       expect(links.filter((l) => l.includes('/signin/'))).toHaveLength(1)
-      for (const link of links) expect(link.startsWith('https://feed.test')).toBe(true)
+      for (const link of links) expect(link.startsWith('https://splown.test')).toBe(true)
     }
     expect(w.mail.map((m) => m.to)).toEqual([EMAIL, EMAIL, 'newcomer@example.org'])
   })

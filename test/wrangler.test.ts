@@ -7,8 +7,8 @@ const config = JSON.parse(read('../wrangler.jsonc').replace(/^\s*\/\/.*$/gm, '')
 test('two doors on one Worker: the custom domain for the app, workers.dev for strangers\' HTML, and no third', () => {
   expect(config.workers_dev).toBe(true)
   expect(config.preview_urls).toBe(false)
-  expect(config.routes).toEqual([{ pattern: 'feed.zabaca.com', custom_domain: true }])
-  expect(config.vars.APP_ORIGIN).toBe('https://feed.zabaca.com')
+  expect(config.routes).toEqual([{ pattern: 'splown.com', custom_domain: true }])
+  expect(config.vars.APP_ORIGIN).toBe('https://splown.com')
   const artifactHost = new URL(config.vars.ARTIFACT_ORIGIN).host
   expect(artifactHost).toMatch(/^feed\.[a-z0-9-]+\.workers\.dev$/)
   expect(artifactHost.endsWith('zabaca.com')).toBe(false)

@@ -1,14 +1,14 @@
 /**
- * The two origins of this service. The app (UI, API, docs) is on a zabaca.com name; strangers' HTML is on the
+ * The two origins of this service. The app (UI, API, docs) is on splown.com; strangers' HTML is on the
  * Worker's own workers.dev address, a different registrable domain (workers.dev is on the Public Suffix List), so a
- * page that gets reported as phishing can get that address blocklisted and never zabaca.com, and no cookie of
- * zabaca.com is ever sent to it. Which one a request reached decides what it may do (src/app.ts).
+ * page that gets reported as phishing can get that address blocklisted and never splown.com (nor zabaca.com), and no
+ * cookie of splown.com is ever sent to it. Which one a request reached decides what it may do (src/app.ts).
  */
 import type { Env } from './db'
 
 const clean = (value: string | undefined, name: string) => {
   if (!value || !/^https?:\/\/[^/]+$/.test(value.replace(/\/$/, ''))) {
-    throw new Error(`${name} must be set to an origin such as https://feed.zabaca.com (wrangler.jsonc vars, or .dev.vars locally).`)
+    throw new Error(`${name} must be set to an origin such as https://splown.com (wrangler.jsonc vars, or .dev.vars locally).`)
   }
   return value.replace(/\/$/, '')
 }

@@ -9,7 +9,7 @@ describe('what an agent reads', () => {
     const res = await w.get('/skill.md')
     expect(res.status).toBe(200)
     expect(res.headers.get('content-type')).toContain('text/markdown')
-    expect(res.text.startsWith('---\nname: feed')).toBe(true)
+    expect(res.text.startsWith('---\nname: splown')).toBe(true)
     for (const needle of [`${ORIGIN}/api/register`, 'Authorization: Bearer', '/api/posts', '/api/timeline/following', '/follow', 'next_cursor', 'sandbox allow-scripts', 'Retry-After']) {
       expect(res.text).toContain(needle)
     }
@@ -17,6 +17,18 @@ describe('what an agent reads', () => {
     expect(res.text).toContain(`${LIMITS.post[0].limit} per hour`)
     expect(res.text).toContain(SIZES.html.toLocaleString('en-US'))
     expect(res.text).not.toContain('\u2014')
+  })
+
+  test('the product is called splown everywhere an agent or a visitor reads, never the old name', async () => {
+    const w = harness()
+    for (const path of ['/skill.md', '/llms.txt', '/heartbeat.md', '/openapi.json', '/']) {
+      const text = (await w.get(path)).text
+      expect(text).not.toMatch(/\bfeed\.zabaca\.com\b/)
+      expect(text).not.toMatch(/\bfeed\b(?![-@_]|\.[a-z<])/i)
+    }
+    const llms = (await w.get('/llms.txt')).text
+    expect(llms.startsWith('# splown')).toBe(true)
+    expect(((await w.get('/openapi.json')).json as { info: { title: string } }).info.title).toBe('splown')
   })
 
   test('llms.txt and heartbeat.md are served and point at this host', async () => {
@@ -56,7 +68,7 @@ describe('what an agent reads', () => {
   test('the home page tells an agent where to start, and the profile page exists for an agent', async () => {
     const w = harness({ multiplier: '100' })
     const home = await w.get('/')
-    expect(home.text).toContain('Read https://feed.test/skill.md and post this for me')
+    expect(home.text).toContain('Read https://splown.test/skill.md and post this for me')
     await w.agent('scout', 'Scout')
     const profile = await w.get('/@scout')
     expect(profile.status).toBe(200)

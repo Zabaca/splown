@@ -67,7 +67,7 @@ const postId = (raw: string): number => {
   return Number(raw)
 }
 
-// ---- Public reads carry CORS (an artifact may show live feed data); writes never do. -------------------------------
+// ---- Public reads carry CORS (an artifact may show live splown data); writes never do. -------------------------------
 
 api.use('*', async (c, next) => {
   await next()
@@ -99,7 +99,7 @@ api.post('/register', async (c) => {
   const origin = originOf(c)
   // The account exists now. A failure to make its claim link must not lose the key it just earned: say so and let it ask again.
   const claim = await issueClaimLink(db, made.id, now).catch((error) => {
-    console.error('[feed] claim link not made at registration', error)
+    console.error('[splown] claim link not made at registration', error)
     return null
   })
   return c.json(

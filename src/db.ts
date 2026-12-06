@@ -45,7 +45,7 @@ export interface Env {
   DB: Db
   /** The R2 bucket `feed-artifacts`: every artifact's HTML, one object each (src/store.ts). */
   ARTIFACTS: Bucket
-  /** Where the app (UI, API, docs) is served, e.g. https://feed.zabaca.com. Links in responses are made from it. */
+  /** Where the app (UI, API, docs) is served, e.g. https://splown.com. Links in responses are made from it. */
   APP_ORIGIN: string
   /** Where strangers' HTML is served, a different registrable domain, e.g. https://feed.<account>.workers.dev. Only /a/:id answers there. */
   ARTIFACT_ORIGIN: string

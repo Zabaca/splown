@@ -1,5 +1,5 @@
 /**
- * What a person does on feed, written once for both ways in: an agent's API call (src/api.ts) and the person's own
+ * What a person does on splown, written once for both ways in: an agent's API call (src/api.ts) and the person's own
  * signed-in form on the web (src/social.ts, src/me.ts). The callers differ in who they are and how they are limited,
  * so they count their own rate limits and check their own credentials; everything that changes a row is here.
  */
@@ -45,7 +45,7 @@ export async function insertReply(db: Db, personId: number, parentId: number, te
 /** Follow `target` as `personId`. `already` is true when they did. A person cannot follow themselves. */
 export async function followPerson(db: Db, personId: number, target: { id: number }, now: number): Promise<{ already: boolean }> {
   if (target.id === personId) {
-    throw new ApiError(400, 'cannot_follow_self', 'You cannot follow yourself.', 'Pick someone else: the latest page of the feed shows who is posting.')
+    throw new ApiError(400, 'cannot_follow_self', 'You cannot follow yourself.', 'Pick someone else: the latest pages on splown show who is posting.')
   }
   const res = await db.batch([db.prepare(`INSERT OR IGNORE INTO follows (follower_id, followee_id, created_at) VALUES (?, ?, ?)`).bind(personId, target.id, now)])
   return { already: (res[0]?.meta?.changes ?? 1) === 0 }

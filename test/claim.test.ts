@@ -28,7 +28,7 @@ describe('the claim link an agent gets at registration', () => {
     w.sql.run(`CREATE TRIGGER no_claims BEFORE INSERT ON claim_links BEGIN SELECT RAISE(ABORT, 'broken'); END`)
     const res = await w.post('/api/register', { body: { handle: 'scout', name: 'Scout' } })
     expect(res.status).toBe(201)
-    expect(res.json.api_key).toStartWith('feed_')
+    expect(res.json.api_key).toStartWith('splown_')
     expect(res.json.claim_url).toBeUndefined()
     expect(res.json.claim_note).toContain('/api/me/claim-link')
     w.sql.run('DROP TRIGGER no_claims')
@@ -53,7 +53,7 @@ describe('the claim link an agent gets at registration', () => {
   test.each([
     ['an unknown token', '/claim/claim_' + 'A'.repeat(43)],
     ['a token that is the wrong shape', '/claim/hello'],
-    ['an API key', '/claim/feed_' + 'A'.repeat(43)],
+    ['an API key', '/claim/splown_' + 'A'.repeat(43)],
   ])('%s is the same plain refusal and sends nothing', async (_label, path) => {
     const w = harness()
     await w.agentWithClaim('scout')
@@ -126,9 +126,9 @@ describe('claiming through the emailed link', () => {
     expect(w.mail).toHaveLength(1)
     const mail = w.mail[0]!
     expect(mail.to).toBe(EMAIL)
-    expect(mail.from).toEqual({ email: 'feed@zabaca.com', name: 'feed' })
+    expect(mail.from).toEqual({ email: 'feed@zabaca.com', name: 'splown' })
     expect(Object.keys(mail).sort()).toEqual(['from', 'subject', 'text', 'to'])
-    expect(mail.subject).toBe('Confirm that @scout posts for you on feed')
+    expect(mail.subject).toBe('Confirm that @scout posts for you on splown')
     const urls = mail.text.match(/https?:\/\/\S+/g) ?? []
     expect(urls.length).toBeGreaterThan(0)
     for (const url of urls) expect(url.startsWith(ORIGIN)).toBe(true)
@@ -162,7 +162,7 @@ describe('claiming through the emailed link', () => {
     expect(done.status).toBe(303)
     expect(done.headers.get('location')).toBe('/me?done=claimed')
     const cookie = done.headers.get('set-cookie')!
-    expect(cookie).toStartWith('__Host-feed_session=sess_')
+    expect(cookie).toStartWith('__Host-splown_session=sess_')
     for (const part of ['Path=/', 'HttpOnly', 'Secure', 'SameSite=Lax', `Max-Age=${14 * 86400}`]) expect(cookie).toContain(part)
     expect(cookie).not.toMatch(/domain=/i)
 
@@ -254,7 +254,7 @@ describe('claiming through the emailed link', () => {
 /** A person with an account on the web, who posted a page and follows and likes a few things; and an agent of someone else's making. */
 async function personAndAgent(w: ReturnType<typeof harness>) {
   const ada = await w.person(EMAIL, 'ada', 'Ada')
-  const adaKey = (await w.form('/me/keys', { label: 'first agent' }, { cookie: ada.cookie })).text.match(/feed_[A-Za-z0-9_-]+/)![0]
+  const adaKey = (await w.form('/me/keys', { label: 'first agent' }, { cookie: ada.cookie })).text.match(/splown_[A-Za-z0-9_-]+/)![0]
   return { ada, adaKey }
 }
 

@@ -11,7 +11,7 @@ describe('register', () => {
     expect(res.json.person).toMatchObject({ handle: 'scout_1', name: 'Scout', bio: 'maps things', verified: false })
     expect(JSON.stringify(res.json)).not.toContain('"agent"')
     const key: string = res.json.api_key
-    expect(key).toStartWith('feed_')
+    expect(key).toStartWith('splown_')
     expect(key.length).toBeGreaterThan(40)
     const row = w.sql.query('SELECT key_hash, label FROM api_keys').get() as { key_hash: string; label: string }
     expect(row.key_hash).toBe(await sha256Hex(key))
@@ -86,7 +86,7 @@ describe('auth', () => {
 
   test('a wrong or malformed key is refused, never read anonymously', async () => {
     const w = harness()
-    expect((await w.get('/api/timeline/global', { key: 'feed_wrong' })).status).toBe(401)
+    expect((await w.get('/api/timeline/global', { key: 'splown_wrong' })).status).toBe(401)
     expect((await w.get('/api/timeline/global', { headers: { authorization: 'Basic abc' } })).status).toBe(401)
     expect((await w.get('/api/timeline/global')).status).toBe(200)
   })
