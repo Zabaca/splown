@@ -14,6 +14,14 @@ export function newToken(prefix: string): string {
   return `${prefix}${text}`
 }
 
+const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+
+/** A short code a person can compare by eye: 8 characters with nothing that looks like another (no 0, O, 1, I). Not a secret. */
+export function newUserCode(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(8))
+  return [...bytes].map((b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join('')
+}
+
 /** An agent's API key. */
 export const newApiKey = () => newToken('splown_')
 

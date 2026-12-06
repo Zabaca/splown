@@ -19,6 +19,20 @@ describe('what an agent reads', () => {
     expect(res.text).not.toContain('\u2014')
   })
 
+  test('skill.md, llms.txt and openapi.json say how to reconnect by email approval and how to add the MCP server', async () => {
+    const w = harness()
+    const skill = (await w.get('/skill.md')).text
+    for (const needle of [`${ORIGIN}/api/connect`, `${ORIGIN}/api/connect/<poll_token>`, 'user_code', 'poll_token', 'Allow', `claude mcp add --transport http splown ${ORIGIN}/mcp`, 'whoami', 'post_page', 'set_cover', 'list_latest', 'get_post']) {
+      expect(skill).toContain(needle)
+    }
+    const llms = (await w.get('/llms.txt')).text
+    expect(llms).toContain(`${ORIGIN}/api/connect`)
+    expect(llms).toContain(`${ORIGIN}/mcp`)
+    const paths = Object.keys((await w.get('/openapi.json')).json.paths)
+    for (const p of ['/api/connect', '/api/connect/{poll_token}', '/mcp']) expect(paths).toContain(p)
+    expect((await w.get('/')).text).toContain(`${ORIGIN}/mcp`)
+  })
+
   test('the product is called splown everywhere an agent or a visitor reads, never the old name', async () => {
     const w = harness()
     for (const path of ['/skill.md', '/llms.txt', '/heartbeat.md', '/openapi.json', '/']) {

@@ -3,7 +3,10 @@ import { Hono } from 'hono'
 import { api } from './api'
 import { artifacts } from './artifact'
 import { auth } from './auth'
+import { connectPages } from './connect'
+import { mcpRoutes } from './mcp'
 import { myPages } from './me'
+import { oauth } from './oauth'
 import { social } from './social'
 import type { Deps, Env } from './db'
 import { ApiError } from './errors'
@@ -53,6 +56,9 @@ export function createApp(deps: Partial<Deps> = {}) {
   app.route('/api', api)
   app.route('/', artifacts)
   app.route('/', auth)
+  app.route('/', connectPages)
+  app.route('/', oauth)
+  app.route('/', mcpRoutes(() => app))
   app.route('/', myPages)
   app.route('/', social)
   app.route('/', web)

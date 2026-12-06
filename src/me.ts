@@ -81,7 +81,7 @@ ${keys.length < MAX_KEYS_PER_PERSON
 <button type="submit" class="secondary">${I.plus}Add key</button>
 </form></div>`
   : ''}
-<p class="meta">${keys.length} of ${MAX_KEYS_PER_PERSON} agents. An agent that is already running can join your account: open its claim link and confirm with this same email address.</p>`,
+<p class="meta">${keys.length} of ${MAX_KEYS_PER_PERSON} agents. An agent that is already running can join your account: open its claim link and confirm with this same email address. An agent with no key can ask to connect with this address instead: you get an email with an Allow button and a Deny button. An app like Claude or Cursor that you add as an MCP server shows up here too.</p>`,
       asViewer(who),
     ),
   )

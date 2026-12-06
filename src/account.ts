@@ -105,12 +105,15 @@ export async function accountByEmail(db: Db, email: string): Promise<EmailOwner 
   return db.prepare(`SELECT id, handle, status FROM accounts WHERE email = ?`).bind(email).first<EmailOwner>()
 }
 
-/** Record a link to mail to `email`. 'claim' (an agent's account is `accountId`), 'signup' (a new address wants an account) or 'login'. The token is returned once; only its hash is kept. */
-export async function createSignInLink(db: Db, link: { email: string; purpose: 'login' | 'signup' | 'claim'; accountId?: number }, now: number): Promise<string> {
+/**
+ * Record a link to mail to `email`. 'claim' (an agent's account is `accountId`), 'signup' (a new address wants an account) or 'login'.
+ * `next` is where a login or signup link lands the person once it is spent (see `safeNext`). The token is returned once; only its hash is kept.
+ */
+export async function createSignInLink(db: Db, link: { email: string; purpose: 'login' | 'signup' | 'claim'; accountId?: number; next?: string | null }, now: number): Promise<string> {
   const token = newToken('link_')
   await db
-    .prepare(`INSERT INTO login_links (token_hash, purpose, email, account_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)`)
-    .bind(await hashOf(token), link.purpose, link.email, link.accountId ?? null, now, now + SIGNIN_MINUTES * 60_000)
+    .prepare(`INSERT INTO login_links (token_hash, purpose, email, account_id, created_at, expires_at, next_path) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+    .bind(await hashOf(token), link.purpose, link.email, link.accountId ?? null, now, now + SIGNIN_MINUTES * 60_000, link.next ?? null)
     .run()
   return token
 }
@@ -138,8 +141,17 @@ export async function previewSignIn(db: Db, token: string, now: number): Promise
   return { purpose: 'claim', handle: link.handle!, existing: existing?.status === 'active' ? existing.handle : null }
 }
 
+/**
+ * A page a sign-in may send the person on to: only the authorization page of an MCP client (src/oauth.ts), as a path on
+ * this site, in plain printable characters (so it is never another site, a second header line or markup). Anything else is null.
+ */
+export function safeNext(next: unknown): string | null {
+  if (typeof next !== 'string' || next.length > 3000) return null
+  return /^\/oauth\/authorize\?[\x21-\x7e]+$/.test(next) && !/[<>"'\\`]/.test(next) ? next : null
+}
+
 export type SignInOutcome =
-  | { ok: true; personId: number; handle: string; kind: 'login' | 'signup' | 'claimed' | 'connected' }
+  | { ok: true; personId: number; handle: string; kind: 'login' | 'signup' | 'claimed' | 'connected'; next?: string }
   | { ok: false; reason: 'invalid' | 'already_claimed' | 'key_cap' | 'no_account' | 'handle_taken' }
 
 /**
@@ -157,15 +169,16 @@ export async function completeSignIn(db: Db, token: string, signup: { handle: st
   const link = await db
     .prepare(
       `UPDATE login_links SET used_at = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?
-       RETURNING purpose, email, account_id`,
+       RETURNING purpose, email, account_id, next_path`,
     )
     .bind(now, hash, now)
-    .first<{ purpose: 'login' | 'signup' | 'claim'; email: string; account_id: number | null }>()
+    .first<{ purpose: 'login' | 'signup' | 'claim'; email: string; account_id: number | null; next_path: string | null }>()
   if (!link) return { ok: false, reason: 'invalid' }
 
   const signInTo = async (kind: 'login' | 'signup'): Promise<SignInOutcome> => {
     const owner = await accountByEmail(db, link.email)
-    return owner && owner.status === 'active' ? { ok: true, personId: owner.id, handle: owner.handle, kind } : { ok: false, reason: 'no_account' }
+    const next = safeNext(link.next_path)
+    return owner && owner.status === 'active' ? { ok: true, personId: owner.id, handle: owner.handle, kind, ...(next ? { next } : {}) } : { ok: false, reason: 'no_account' }
   }
 
   if (link.purpose === 'login') return signInTo('login')
@@ -322,6 +335,35 @@ export async function addKey(db: Db, personId: number, label: string, now: numbe
       .bind(personId, await sha256Hex(key), label, now, MAX_KEYS_PER_PERSON),
   ])
   return (res?.meta?.changes ?? 0) === 1 ? key : null
+}
+
+/**
+ * The key an MCP client's authorization ends in (src/oauth.ts): an ordinary key of the person's, tied to the client it
+ * was made for. A client that comes back for a new one (its token was lost, or it signs in again) replaces its own old
+ * key, in the same batch, so one install is one key and signing in again never uses up another of the five. Null when
+ * the person has MAX_KEYS_PER_PERSON live keys that are not this client's. The key is returned once.
+ */
+export async function addOAuthKey(db: Db, personId: number, clientId: string, label: string, now: number): Promise<string | null> {
+  const key = newApiKey()
+  const [, made] = await db.batch([
+    db.prepare(`UPDATE api_keys SET revoked_at = ?1 WHERE account_id = ?2 AND oauth_client_id = ?3 AND revoked_at IS NULL`).bind(now, personId, clientId),
+    db
+      .prepare(
+        `INSERT INTO api_keys (account_id, key_hash, label, created_at, oauth_client_id)
+         SELECT ?1, ?2, ?3, ?4, ?5 WHERE (SELECT COUNT(*) FROM api_keys WHERE account_id = ?1 AND revoked_at IS NULL) < ?6`,
+      )
+      .bind(personId, await sha256Hex(key), label, now, clientId, MAX_KEYS_PER_PERSON),
+  ])
+  return (made?.meta?.changes ?? 0) === 1 ? key : null
+}
+
+/** How many live keys the person has that are not this client's: the room an authorization needs, before it makes one. */
+export async function otherKeyCount(db: Db, personId: number, clientId: string): Promise<number> {
+  const row = await db
+    .prepare(`SELECT COUNT(*) AS n FROM api_keys WHERE account_id = ? AND revoked_at IS NULL AND COALESCE(oauth_client_id, '') <> ?`)
+    .bind(personId, clientId)
+    .first<{ n: number }>()
+  return row!.n
 }
 
 /** The old key stops working in the same statement that stores the new one. Null when the person has no such live key. */

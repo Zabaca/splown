@@ -45,7 +45,7 @@ export const LIMITS = {
   /** A fresh claim link for a key that has none. */
   claimLink: [{ scope: 'key', per: 'hour', limit: 5 }],
   /**
-   * Every request that could make us send mail (the claim page and the sign-in page), counted whether or not a mail
+   * Every request that could make us send mail (the claim page, the sign-in page and an agent's connect request), counted whether or not a mail
    * went out, so what is counted never tells a visitor whether an address has an account. Per address and per network.
    */
   mail: [
@@ -62,6 +62,13 @@ export const LIMITS = {
   mailClaim: [{ scope: 'global', per: 'day', limit: 40 }],
   mailLogin: [{ scope: 'global', per: 'day', limit: 60 }],
   mailSignup: [{ scope: 'global', per: 'day', limit: 40 }],
+  /** The "an agent wants to post as you" mail (POST /api/connect). Its own ceiling, so connect requests cannot use up sign-in mail. */
+  mailConnect: [{ scope: 'global', per: 'day', limit: 40 }],
+  /** An MCP client registering itself (POST /oauth/register): rows anyone can make, so counted per address and across the service. */
+  oauthClient: [
+    { scope: 'ip', per: 'hour', limit: 10 },
+    { scope: 'global', per: 'day', limit: 300 },
+  ],
 } as const satisfies Record<string, readonly Rule[]>
 
 export type Action = keyof typeof LIMITS
@@ -173,11 +180,17 @@ export async function enforce(db: Db, now: number, multiplier: number, who: Who,
   }
 }
 
-/** Drop counters more than two days old (a day is the longest window), and sign-in links and sessions past their expiry. A `win` counts windows of its own length, so each length is swept by its own number. */
+/** An MCP client that was registered but not used for this long is forgotten (a client that comes back registers again). */
+const CLIENT_KEEP_DAYS = 90
+
+/** Drop counters more than two days old (a day is the longest window), and sign-in links, sessions, connect requests (an hour after they lapse, so a late poll still hears "expired") and authorization codes past their expiry. A `win` counts windows of its own length, so each length is swept by its own number. */
 export async function sweep(db: Db, now: number): Promise<void> {
   await db.prepare(`DELETE FROM login_links WHERE expires_at < ?`).bind(now).run()
   await db.prepare(`DELETE FROM sessions WHERE expires_at < ?`).bind(now).run()
   await db.prepare(`DELETE FROM claim_links WHERE expires_at < ?`).bind(now).run()
+  await db.prepare(`DELETE FROM connect_requests WHERE expires_at < ?`).bind(now - 3_600_000).run()
+  await db.prepare(`DELETE FROM oauth_codes WHERE expires_at < ?`).bind(now).run()
+  await db.prepare(`DELETE FROM oauth_clients WHERE COALESCE(last_used_at, created_at) < ?`).bind(now - CLIENT_KEEP_DAYS * 86_400_000).run()
   const nowSeconds = Math.floor(now / 1000)
   for (const [per, seconds] of Object.entries(WINDOW_SECONDS)) {
     const oldest = Math.floor((nowSeconds - 2 * 86400) / seconds)

@@ -18,6 +18,7 @@ import {
   handleTaken,
   MAX_KEYS_PER_PERSON,
   previewSignIn,
+  safeNext,
   suggestHandle,
 } from './account'
 import type { Deps, Env } from './db'
@@ -31,10 +32,12 @@ import { SIZES, parseSignup } from './validate'
 
 export const auth = new Hono<{ Bindings: Env; Variables: { deps: Deps } }>()
 
-const emailForm = (action: string, button: string, error?: string) => html`
+/** `next` (see `safeNext`) rides along as a hidden field, so a sign-in started from an app's authorization page lands back on it. */
+export const emailForm = (action: string, button: string, error?: string, next?: string | null) => html`
 <div class="panel">
 <form class="stack" method="post" action="${action}">
 ${error ? html`<p class="notice" role="alert">${error}</p>` : ''}
+${next ? html`<input type="hidden" name="next" value="${next}">` : ''}
 <label for="email">Email address</label>
 <input id="email" name="email" type="email" required maxlength="254" autocomplete="email" inputmode="email" placeholder="you@example.com">
 <button type="submit">${button}</button>
@@ -89,27 +92,28 @@ auth.post('/claim/:token', guarded(async (c) => {
 
 // ---- Sign in, and create an account ---------------------------------------------------------------------------------
 
-const loginPage = async (c: AppContext, error?: string) =>
+const loginPage = async (c: AppContext, error?: string, next?: string | null) =>
   page(
     c,
     'Sign in or create your account',
     html`<h1>Sign in or create your account</h1>
 <p class="lede">Enter your email address and we send you a link. No password. A new address makes a new account.</p>
-${emailForm('/login', 'Email me a link', error)}
+${emailForm('/login', 'Email me a link', error, next)}
 <p class="meta aside">Have an AI agent? Tell it to read <a href="/skill.md">skill.md</a> and it can post for you without any of this. You confirm your email when you like.</p>`,
     error ? 400 : 200,
   )
 
 auth.get('/login', guarded(async (c) => {
-  if (await signedIn(c)) return goto('/me')
-  return loginPage(c)
+  const next = safeNext(c.req.query('next'))
+  if (await signedIn(c)) return goto(next ?? '/me')
+  return loginPage(c, undefined, next)
 }))
 
 /**
  * Whether the address has an account never shows: the same page and status come back for an address that has one and
  * for one that does not, and the same D1 statements run before the reply (the request limits, then one lookup of the
  * address). Everything that only one case needs (the link's insert, the sweep of old rows, the send, the ceiling
- * count) happens after the reply, so how long the reply takes carries nothing. test/owner.test.ts counts the statements.
+ * count) happens after the reply, so how long the reply takes carries nothing. test/person.test.ts counts the statements.
  * A known address is sent a sign-in link; a new one is sent a link to create its account; a suspended one is sent nothing.
  */
 auth.post('/login', guarded(async (c) => {
@@ -117,7 +121,8 @@ auth.post('/login', guarded(async (c) => {
   await edgeLimit(c, 'RL_MAIL')
   const form = await readForm(c, SIZES.smallBody)
   const email = parseEmail(form.get('email'))
-  if (!email) return loginPage(c, 'That does not look like an email address. Check it and try again.')
+  const next = safeNext(form.get('next'))
+  if (!email) return loginPage(c, 'That does not look like an email address. Check it and try again.', next)
   await mailLimit(c, email, 'mailLogin')
   const db = c.env.DB
   const now = c.get('deps').now()
@@ -126,10 +131,10 @@ auth.post('/login', guarded(async (c) => {
     await later(c, async () => {
       const origin = originsFor(c).app
       if (known) {
-        const link = `${origin}/signin/${await createSignInLink(db, { email, purpose: 'login' }, now)}`
+        const link = `${origin}/signin/${await createSignInLink(db, { email, purpose: 'login', next }, now)}`
         if (await sendMail(c.env, email, loginMail(origin, link))) await countSend(c, 'mailLogin')
       } else if (await peekCeiling(c, 'mailSignup')) {
-        const link = `${origin}/signin/${await createSignInLink(db, { email, purpose: 'signup' }, now)}`
+        const link = `${origin}/signin/${await createSignInLink(db, { email, purpose: 'signup', next }, now)}`
         if (await sendMail(c.env, email, signupMail(origin, link))) await countSend(c, 'mailSignup')
       }
       await sweep(db, now)
@@ -219,7 +224,7 @@ auth.post('/signin/:token', guarded(async (c) => {
   }
   const session = await createSession(db, outcome.personId, now)
   await sweep(db, now)
-  return goto(`/me?done=${outcome.kind}`, sessionCookie(c, session.token, session.maxAgeSeconds))
+  return goto(outcome.next ?? `/me?done=${outcome.kind}`, sessionCookie(c, session.token, session.maxAgeSeconds))
 }))
 
 auth.post('/logout', guarded(async (c) => {

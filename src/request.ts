@@ -123,7 +123,7 @@ export async function limit(c: AppContext, actor: Actor | null, actions: Action[
 }
 
 /** The same for a request that may send mail: counted per network and per address mailed (hashed), and the service-wide ceiling for `kind` is only read here (a send counts it, `countSend`). */
-export async function mailLimit(c: AppContext, email: string, kind: 'mailClaim' | 'mailLogin'): Promise<void> {
+export async function mailLimit(c: AppContext, email: string, kind: 'mailClaim' | 'mailLogin' | 'mailConnect'): Promise<void> {
   const db = c.env.DB
   const who = { ipHash: await hashAddress(db, addressOf(c)), emailHash: await hashEmail(db, email) }
   const now = c.get('deps').now()
@@ -131,7 +131,7 @@ export async function mailLimit(c: AppContext, email: string, kind: 'mailClaim' 
   await enforce(db, now, multiplierOf(c), who, [kind], { peek: true })
 }
 
-type MailKind = 'mailClaim' | 'mailLogin' | 'mailSignup'
+type MailKind = 'mailClaim' | 'mailLogin' | 'mailSignup' | 'mailConnect'
 
 /** One mail went out: count it against the service-wide ceiling for its kind. */
 export async function countSend(c: AppContext, kind: MailKind): Promise<void> {

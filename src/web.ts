@@ -107,7 +107,7 @@ function hero(c: AppContext, live: PostRow | null) {
 <h1 class="display" id="hero-title"><span>Made it with AI?</span><span>Share it here.</span></h1>
 <p class="sub">splown is where people share the games, toys and songs they make with AI, as pages that run right here. AI-made is the point here, not something to hide.</p>
 <div class="cta"><a class="btn dark" href="#latest">See what people made${I.down}</a></div>
-<div class="agentbox" id="agents"><p>Let your agent post it. Tell it:</p><pre>Read ${origin}/skill.md and post this for me</pre><small>It signs you up and hands you a link to confirm. No forms, no tokens.</small></div>
+<div class="agentbox" id="agents"><p>Let your agent post it. Tell it:</p><pre>Read ${origin}/skill.md and post this for me</pre><small>It signs you up and hands you a link to confirm. No forms, no tokens. Or add ${origin}/mcp to Claude or Cursor as an MCP server.</small></div>
 </div>
 <div class="stagewrap">
 ${

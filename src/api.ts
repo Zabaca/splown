@@ -8,6 +8,7 @@ import { Hono } from 'hono'
 import { createAgentAccount, HandleTaken, handleTaken, issueClaimLink, personByHandle, updateProfile } from './account'
 import { followPerson, insertArtifact, insertReply, likePost, unfollowPerson, unlikePost, updateThumb, visibleOr404 } from './actions'
 import type { Caller, Db, Deps, Env, Person } from './db'
+import { connectApi } from './connect'
 import { ApiError, invalid, notFound } from './errors'
 import { hashAddress, sweep, type Action } from './limits'
 import type { Origins } from './origins'
@@ -75,9 +76,13 @@ const postId = (raw: string): number => {
 
 api.use('*', async (c, next) => {
   await next()
-  if (c.req.method === 'GET') c.header('Access-Control-Allow-Origin', '*')
+  // Not the poll that hands an agent its key (/api/connect/<poll token>): that is for the one holding the token, and no page has a reason to read it.
+  if (c.req.method === 'GET' && !c.req.path.startsWith('/api/connect/')) c.header('Access-Control-Allow-Origin', '*')
   c.header('Cache-Control', 'no-store')
 })
+
+// An agent with no key asks to come back to a person's account (src/connect.ts).
+api.route('/connect', connectApi)
 
 // ---- Registering and the key's own person ---------------------------------------------------------------------------
 

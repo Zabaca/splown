@@ -41,7 +41,7 @@
   ],
   // Outbound email, the way packages/npo and zabaca-web send: Cloudflare Email Service on the splown.com zone, which
   // the `splown-email` infra instance onboarded for sending only (2026-12-06; no routing, no mailbox). No secret, no vendor. hello@splown.com (shown as "splown") is the only sender the binding allows, and the only mail
-  // is the claim confirmation, the sign-in link and the create-account link (src/mail.ts), to an address a person typed. Not `remote`: a
+  // is the claim confirmation, the sign-in link, the create-account link and the "an agent wants to post as you" link (src/mail.ts), to an address a person typed or an agent was given. Not `remote`: a
   // plain `wrangler dev` and the tests never reach Cloudflare's mail.
   "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["hello@splown.com"] }],
   "vars": {

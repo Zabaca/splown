@@ -87,6 +87,11 @@ form.inline button{margin:0}
 .notice{background:var(--warn-bg);border:1px solid var(--warn-line);border-radius:12px;padding:10px 14px;font-size:14px;margin:0 0 12px}
 .flash{background:var(--signal-dim);border:1px solid var(--signal-line);border-radius:12px;padding:10px 14px;margin:0 0 20px;font-weight:600}
 .secret{overflow-wrap:anywhere;white-space:pre-wrap;user-select:all;font-size:15px;line-height:1.6}
+.usercode{margin:18px 0;padding:16px 12px;text-align:center;font:700 34px/1.2 var(--mono);letter-spacing:.12em;background:var(--void);border:1px dashed var(--line);border-radius:14px;overflow-wrap:anywhere;user-select:all}
+@media (max-width:420px){.usercode{font-size:26px;letter-spacing:.06em}}
+.points{margin:0 0 18px;padding:0;list-style:none;display:grid;gap:8px;color:var(--muted);font-size:15px}
+.points li{position:relative;padding-left:18px}
+.points li::before{content:"";position:absolute;left:2px;top:.62em;width:6px;height:6px;border-radius:50%;background:var(--signal)}
 pre{margin:0;overflow-x:auto;background:var(--void);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
 .crumb{font-size:14px;color:var(--muted);margin:0 0 18px}
 .crumb a{color:var(--muted)}
