@@ -230,7 +230,10 @@ pre{margin:0;overflow-x:auto;background:var(--void);border:1px solid var(--line)
 .rail a:hover{background:var(--raise)}
 .rail a[aria-current]{background:var(--raise2)}
 .rail hr{border:0;border-top:1px solid var(--line);margin:10px 4px}
-.vgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr));gap:32px 16px}
+.vgrid{display:grid;grid-template-columns:minmax(0,1fr);gap:40px 16px}
+@media (min-width:560px){.vgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (min-width:1100px){.vgrid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (min-width:1500px){.vgrid{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .vcard{display:flex;flex-direction:column;min-width:0}
 .thumb{position:relative;aspect-ratio:16/9;border-radius:14px;overflow:hidden;background:var(--void)}
 .thumb::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px oklch(1 0 0/.08);pointer-events:none;transition:box-shadow .2s}
