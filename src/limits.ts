@@ -64,6 +64,8 @@ export const LIMITS = {
   mailSignup: [{ scope: 'global', per: 'day', limit: 40 }],
   /** The "an agent wants to post as you" mail (POST /api/connect). Its own ceiling, so connect requests cannot use up sign-in mail. */
   mailConnect: [{ scope: 'global', per: 'day', limit: 40 }],
+  /** The "send a test" button on the activity page: a push to each of the person's own devices. */
+  pushTest: [{ scope: 'key', per: 'hour', limit: 10 }],
   /** An MCP client registering itself (POST /oauth/register): rows anyone can make, so counted per address and across the service. */
   oauthClient: [
     { scope: 'ip', per: 'hour', limit: 10 },

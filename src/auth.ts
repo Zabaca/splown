@@ -1,6 +1,6 @@
 /**
  * How a person gets in, all by email link and never a password: the claim page an agent's person opens, sign-in, and
- * creating an account on the web. Server-rendered forms, no JavaScript, on the APP host only (src/app.ts answers
+ * creating an account on the web. Server-rendered forms (no script of its own), on the APP host only (src/app.ts answers
  * nothing but /a/:id on the artifact host, so none of this exists there).
  *
  * A link in an email opens a page with a button, and the POST of that button spends the link: a mail scanner that

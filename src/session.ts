@@ -35,7 +35,7 @@ export async function signedIn(c: AppContext): Promise<Me | null> {
   return token ? sessionPerson(c.env.DB, token, c.get('deps').now()) : null
 }
 
-export const asViewer = (me: Me | null) => (me ? { handle: me.handle, name: me.name } : null)
+export const asViewer = (me: Me | null) => (me ? { handle: me.handle, name: me.name, unread: me.unread } : null)
 
 /** Everything private to one person: never indexed or cached; the referrer policy is `same-origin`, never `no-referrer` (that makes a browser send `Origin: null` on our own forms). */
 export function privatePage(c: AppContext, content: Raw, status: number = 200, extra: Record<string, string> = {}) {

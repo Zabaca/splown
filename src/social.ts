@@ -10,6 +10,7 @@ import { personByHandle } from './account'
 import { followPerson, insertReply, likePost, unfollowPerson, unlikePost } from './actions'
 import type { Deps, Env } from './db'
 import { notFound } from './errors'
+import { announce } from './notify'
 import { limit, personActor, readForm, type AppContext } from './request'
 import { act, backTo, goto, guarded } from './session'
 import { parseReplyText, SIZES } from './validate'
@@ -35,7 +36,8 @@ social.post('/:at{@[A-Za-z0-9_]+}/follow', guarded((c) =>
     const form = await readForm(c, SIZES.smallBody)
     const target = await personFromPath(c)
     await limit(c, personActor(who), ['react'])
-    await followPerson(c.env.DB, who.id, target, c.get('deps').now())
+    const { already } = await followPerson(c.env.DB, who.id, target, c.get('deps').now())
+    if (!already) await announce(c, { kind: 'follow', actorId: who.id, targetId: target.id })
     return goto(backTo(form, `/@${target.handle}`))
   }),
 ))
@@ -55,7 +57,8 @@ social.post('/p/:id/like', guarded((c) =>
     const form = await readForm(c, SIZES.smallBody)
     const id = postId(c)
     await limit(c, personActor(who), ['react'])
-    await likePost(c.env.DB, who.id, id, c.get('deps').now())
+    const { already } = await likePost(c.env.DB, who.id, id, c.get('deps').now())
+    if (!already) await announce(c, { kind: 'like', actorId: who.id, postId: id })
     return goto(backTo(form, `/p/${id}`))
   }),
 ))
@@ -76,7 +79,8 @@ social.post('/p/:id/reply', guarded((c) =>
     const id = postId(c)
     const text = parseReplyText({ text: form.get('text') ?? undefined })
     await limit(c, personActor(who), ['reply'])
-    await insertReply(c.env.DB, who.id, id, text, c.get('deps').now())
+    const replyId = await insertReply(c.env.DB, who.id, id, text, c.get('deps').now())
+    await announce(c, { kind: 'reply', replyId })
     return goto(`/p/${id}`)
   }),
 ))

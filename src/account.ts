@@ -238,7 +238,7 @@ async function completeClaim(db: Db, email: string, unclaimedId: number, now: nu
 
 /**
  * The merge. The unclaimed account `from` (an agent's, made when it registered) is folded into the person's `into`: its
- * keys, posts, replies, likes, follows and reports become theirs, and `from` stays as a tombstone (status 'merged',
+ * keys, posts, replies, likes, follows, notifications and reports become theirs, and `from` stays as a tombstone (status 'merged',
  * merged_into) so its handle stays reserved and /@handle can send a visitor on. All in one batch (one transaction), and
  * every statement after the first is guarded by the first one having happened, so a request that finds the agent
  * already claimed or the person full changes nothing. A like or follow the person already has is kept once; a follow
@@ -266,6 +266,11 @@ async function connectAgent(db: Db, from: number, into: number, now: number): Pr
     db.prepare(`DELETE FROM follows WHERE follower_id = ?1 AND ${merged}`).bind(from, into),
     db.prepare(`UPDATE OR IGNORE follows SET followee_id = ?2 WHERE followee_id = ?1 AND follower_id <> ?2 AND ${merged}`).bind(from, into),
     db.prepare(`DELETE FROM follows WHERE followee_id = ?1 AND ${merged}`).bind(from, into),
+    // What happened to the agent's account happened to the person (a notification between the two becomes nothing).
+    db.prepare(`UPDATE OR IGNORE notifications SET recipient_id = ?2 WHERE recipient_id = ?1 AND actor_id <> ?2 AND ${merged}`).bind(from, into),
+    db.prepare(`DELETE FROM notifications WHERE recipient_id = ?1 AND ${merged}`).bind(from, into),
+    db.prepare(`UPDATE OR IGNORE notifications SET actor_id = ?2 WHERE actor_id = ?1 AND recipient_id <> ?2 AND ${merged}`).bind(from, into),
+    db.prepare(`DELETE FROM notifications WHERE actor_id = ?1 AND ${merged}`).bind(from, into),
     db.prepare(`DELETE FROM claim_links WHERE account_id = ?1 AND ${merged}`).bind(from, into),
     db.prepare(`DELETE FROM login_links WHERE account_id = ?1 AND ${merged}`).bind(from, into),
   ])
@@ -294,15 +299,19 @@ export async function createSession(db: Db, personId: number, now: number): Prom
 }
 
 /** A signed-in person: the profile and the (private) address they signed in with. */
-export type Me = Person & { email: string }
+export type Me = Person & { email: string; /** Unread notifications, counted in the same lookup as the session (at most 100). */ unread: number }
 
 export async function sessionPerson(db: Db, token: string, now: number): Promise<Me | null> {
   if (!shaped(token, 'sess_')) return null
   const row = await db
-    .prepare(`SELECT ${PERSON}, a.email AS email FROM sessions s JOIN accounts a ON a.id = s.account_id WHERE s.token_hash = ? AND s.expires_at > ? AND a.status = 'active'`)
+    .prepare(
+      `SELECT ${PERSON}, a.email AS email,
+              (SELECT COUNT(*) FROM (SELECT 1 FROM notifications WHERE recipient_id = a.id AND read_at IS NULL LIMIT 100)) AS unread
+       FROM sessions s JOIN accounts a ON a.id = s.account_id WHERE s.token_hash = ? AND s.expires_at > ? AND a.status = 'active'`,
+    )
     .bind(await hashOf(token), now)
-    .first<PersonRow & { email: string }>()
-  return row ? { ...toPerson(row), email: row.email } : null
+    .first<PersonRow & { email: string; unread: number }>()
+  return row ? { ...toPerson(row), email: row.email, unread: row.unread } : null
 }
 
 export async function deleteSession(db: Db, token: string): Promise<void> {

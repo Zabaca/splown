@@ -1,3 +1,5 @@
+import type { PushPort } from './push'
+
 /** The slice of D1 this app uses. The Worker's binding and test/local-d1.ts both satisfy it. */
 export type Row = Record<string, any>
 
@@ -59,6 +61,14 @@ export interface Env {
   RL_REPORT?: EdgeLimiter
   /** The same in front of the pages that can send mail (the claim page and sign-in). */
   RL_MAIL?: EdgeLimiter
+  /**
+   * The key web push is signed with (RFC 8292): one P-256 JWK as JSON, `{"kty":"EC","crv":"P-256","x":...,"y":...,"d":...}`, a Worker
+   * secret (production sops `VAPID_PRIVATE_KEY`, made by scripts/make-vapid-key.ts). The public half browsers need is derived from it.
+   * Unset or not a whole key: push is off and the activity page does not offer it.
+   */
+  VAPID_PRIVATE_KEY?: string
+  /** Who the push services may contact about this sender (RFC 8292 `sub`): a mailto: or https: address. Defaults to mailto:hello@splown.com. */
+  VAPID_SUBJECT?: string
   /** Outbound mail (wrangler.jsonc `send_email`). Absent in a plain test and when a run has no binding; nothing is then sent and the page says so. */
   EMAIL?: MailBinding
 }
@@ -66,6 +76,8 @@ export interface Env {
 /** The milliseconds clock and the key generator, injectable so a test can pin time and keys. */
 export interface Deps {
   now: () => number
+  /** Where push messages go. Unset in the Worker (the push services over `fetch`); a test hands in a stand-in. */
+  push?: PushPort
 }
 
 /** A person: the account every post, follow and like belongs to. `verified` says an email address was confirmed (the address itself is never public). */

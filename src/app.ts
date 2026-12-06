@@ -1,5 +1,6 @@
 // Everything lives here so `bun test` can import the real app; src/index.ts only exports it for the Worker runtime.
 import { Hono } from 'hono'
+import { activity } from './activity'
 import { api } from './api'
 import { artifacts } from './artifact'
 import { auth } from './auth'
@@ -7,6 +8,7 @@ import { connectPages } from './connect'
 import { mcpRoutes } from './mcp'
 import { myPages } from './me'
 import { oauth } from './oauth'
+import { pwa } from './pwa'
 import { social } from './social'
 import type { Deps, Env } from './db'
 import { ApiError } from './errors'
@@ -18,7 +20,7 @@ const MARKDOWN = 'text/markdown; charset=utf-8'
 const DOC_CACHE = 'public, max-age=300'
 
 export function createApp(deps: Partial<Deps> = {}) {
-  const resolved: Deps = { now: deps.now ?? (() => Date.now()) }
+  const resolved: Deps = { now: deps.now ?? (() => Date.now()), push: deps.push }
   const app = new Hono<{ Bindings: Env; Variables: { deps: Deps } }>()
 
   app.use('*', async (c, next) => {
@@ -55,9 +57,11 @@ export function createApp(deps: Partial<Deps> = {}) {
 
   app.route('/api', api)
   app.route('/', artifacts)
+  app.route('/', activity)
   app.route('/', auth)
   app.route('/', connectPages)
   app.route('/', oauth)
+  app.route('/', pwa)
   app.route('/', mcpRoutes(() => app))
   app.route('/', myPages)
   app.route('/', social)

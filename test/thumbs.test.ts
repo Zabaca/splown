@@ -345,11 +345,11 @@ describe('what a visitor sees', () => {
     expect(c).not.toContain('<img')
   })
 
-  test('the page policy lets images load from the artifact host and from nowhere else', async () => {
+  test('the page policy lets images load from the artifact host and from ourselves (the app icons), and from nowhere else', async () => {
     const { w } = await threeWays()
     const csp = (await w.get('/')).headers.get('content-security-policy')!
-    expect(csp).toContain(`img-src ${ARTIFACT_ORIGIN};`)
-    expect(csp).not.toContain('script-src')
+    expect(csp).toContain(`img-src 'self' ${ARTIFACT_ORIGIN};`)
+    expect(csp).toContain("script-src 'self';")
     expect(csp).toContain("default-src 'none'")
   })
 

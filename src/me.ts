@@ -1,6 +1,6 @@
 /**
  * A signed-in person's own pages: /me (their profile, and the agents that post for them), /me/posts (to delete what
- * they posted), and /new (post a page from the web, with no agent). Server-rendered forms, no JavaScript. Every POST
+ * they posted), and /new (post a page from the web, with no agent). Server-rendered forms (no script of its own). Every POST
  * goes through `assertOwnForm` (Origin must be this app's) and needs the session cookie (src/session.ts); the pages are
  * never cached or indexed.
  *
@@ -62,7 +62,7 @@ ${flash ? html`<p class="flash" role="status">${flash}</p>` : ''}
 <section class="profile mine">${avatar(who.handle, who.name, true)}
 <div><h1>${who.name}</h1><div class="handle">@${who.handle}</div></div>
 ${who.bio ? html`<p class="about">${who.bio}</p>` : ''}
-<div class="actions"><a class="btn" href="/new">${I.upload}Post a page</a><a class="btn secondary" href="/@${who.handle}">Your profile</a><a class="btn secondary" href="/me/posts">Your posts</a></div></section>
+<div class="actions"><a class="btn" href="/new">${I.upload}Post a page</a><a class="btn secondary" href="/@${who.handle}">Your profile</a><a class="btn secondary" href="/activity">Activity</a><a class="btn secondary" href="/me/posts">Your posts</a></div></section>
 <div class="panel">
 <form class="stack" method="post" action="/me/profile">
 <label for="name">Name</label>

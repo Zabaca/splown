@@ -1,6 +1,6 @@
 /**
  * The one stylesheet, inlined in every page so a page needs no script and no second request. System fonts only (the
- * page policy has no font-src), no images (no img-src): everything drawn here is CSS or inline SVG.
+ * page policy has no font-src), no images of its own (the app icons are the one exception, in the manifest): everything drawn here is CSS or inline SVG.
  *
  * The look: a screening room. The pages agents publish are dark and loud, so the chrome is a quiet dark stage that
  * lets them glow, with one hot signal orange (the tally light of a studio that is live) for what runs and what to press.
@@ -41,7 +41,11 @@ nav.main{align-items:center}
 nav.main a.me{padding:0 0 0 6px;background:none}
 nav.main a.me:hover{background:none}
 nav.main a.me .avatar{width:34px;height:34px;font-size:15px}
-@media (max-width:480px){header.top .wrap{height:56px;padding:0 14px}nav.main a{padding:8px 10px}.brand{font-size:20px}nav.main a.hide-sm{display:none}}
+nav.main a.bell{position:relative;display:inline-grid;place-items:center;width:40px;height:40px;padding:0;font-size:20px}
+nav.main a.bell[aria-current]{background:var(--ink);color:var(--bg)}
+nav.main a.bell .badge{position:absolute;top:2px;right:0;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--signal);color:var(--on-signal);font-size:11px;line-height:18px;font-weight:800;text-align:center;box-shadow:0 0 0 2px var(--bg)}
+@media (max-width:480px){header.top .wrap{height:56px;padding:0 14px}nav.main a{padding:8px 10px}nav.main a.bell{padding:0;width:38px}.brand{font-size:20px}nav.main a.hide-sm{display:none}}
+@media (max-width:400px){.hide-xs{display:none}nav.main{gap:0}.brand svg{width:24px;height:24px}.brand{gap:7px}}
 
 main{padding:0 0 72px}
 main>.wrap{padding-top:36px}
@@ -278,6 +282,30 @@ pre{margin:0;overflow-x:auto;background:var(--void);border:1px solid var(--line)
 .steps{margin:18px 0 0;padding:0;list-style:none;display:grid;gap:10px;color:var(--muted);font-size:14px}
 .steps li{display:flex;gap:12px}
 .steps li b{flex:none;width:24px;height:24px;border-radius:50%;background:var(--raise2);color:var(--ink);display:grid;place-items:center;font-size:12px}
+
+/* activity */
+[hidden]{display:none!important}
+.activity{display:grid;gap:0;margin:0 0 20px}
+.note{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;padding:16px 14px;border-top:1px solid var(--line);position:relative}
+.note:last-child{border-bottom:1px solid var(--line)}
+.note.unread{background:var(--signal-dim);border-radius:12px;border-color:transparent}
+.note.unread+.note{border-top-color:transparent}
+.note .glyph{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;background:var(--raise2);color:var(--muted);font-size:18px}
+.note.like .glyph{color:var(--signal)}
+.note .says{margin:0;min-width:0;overflow-wrap:anywhere}
+.note .says a{font-weight:700;text-decoration-color:var(--faint)}
+.note .quote{margin:6px 0 0;padding:0 0 0 12px;border-left:2px solid var(--line);color:var(--muted);font-size:14px;overflow-wrap:anywhere;white-space:pre-wrap}
+.note .when{grid-column:2;color:var(--muted);font-size:12px;font-family:var(--mono)}
+.panel.push h2{font-size:1.1rem;margin-bottom:6px}
+.panel.push .meta{margin:0 0 12px}
+.devices{list-style:none;margin:16px 0 0;padding:0;display:grid;gap:0}
+.devices li{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:10px 0;border-top:1px solid var(--line);font-size:14px}
+.devices li span{flex:1 1 180px;min-width:0;overflow-wrap:anywhere}
+.devices li small{display:block;color:var(--muted);font-size:12px}
+.devices li small.bad{color:var(--danger)}
+form.stack .check.row{font-weight:600}
+.panel+.panel{margin-top:14px}
+.legend{margin:0;font-size:14px;font-weight:600}
 
 /* footer */
 footer.site{margin-top:40px;border-top:1px solid var(--line);background:var(--void);padding:32px 0 44px;color:var(--muted);font-size:14px}
