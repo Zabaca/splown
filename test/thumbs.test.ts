@@ -11,6 +11,7 @@ import { ARTIFACT_ORIGIN, ARTIFACT_PAGE, harness, OWN_FORM, type World } from '.
 
 const u32 = (n: number) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255]
 const u16 = (n: number) => [(n >> 8) & 255, n & 255]
+import { withFrameShim } from '../src/artifact-shim'
 const le16 = (n: number) => [n & 255, (n >> 8) & 255]
 const le24 = (n: number) => [n & 255, (n >> 8) & 255, (n >> 16) & 255]
 const le32 = (n: number) => [n & 255, (n >> 8) & 255, (n >> 16) & 255, (n >>> 24) & 255]
@@ -262,7 +263,7 @@ describe('changing the cover of a page you posted (PATCH /api/posts/:id)', () =>
     expect(w.r2.objects.size).toBe(1)
     // The page itself, its title and its caption are not touched by any of it.
     expect(removed.json.post).toMatchObject({ title: 'old page' })
-    expect((await w.artifact(`/a/${id}`)).text).toBe(ARTIFACT_PAGE)
+    expect((await w.artifact(`/a/${id}`)).text).toBe(withFrameShim(ARTIFACT_PAGE))
   })
 
   test('only the owner; only a page; something to change; a key', async () => {
