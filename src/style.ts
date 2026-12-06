@@ -46,6 +46,8 @@ nav.main a.bell{position:relative;display:inline-grid;place-items:center;width:4
 nav.main a.bell[aria-current]{background:var(--ink);color:var(--bg)}
 nav.main a.bell .badge{position:absolute;top:2px;right:0;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--signal);color:var(--on-signal);font-size:11px;line-height:18px;font-weight:800;text-align:center;box-shadow:0 0 0 2px var(--bg)}
 @media (max-width:480px){header.top .wrap{height:56px;padding:0 14px}nav.main a{padding:8px 10px}nav.main a.bell{padding:0;width:38px}.brand{font-size:20px}nav.main a.hide-sm{display:none}}
+nav.main a{white-space:nowrap}
+@media (max-width:599px){nav.main a.feedlink{display:none}.hide-xs{display:none}}
 @media (max-width:400px){.hide-xs{display:none}nav.main{gap:0}.brand svg{width:24px;height:24px}.brand{gap:7px}}
 
 main{padding:0 0 72px}
