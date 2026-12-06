@@ -235,6 +235,9 @@ From the people rebuild (2026-12-05):
 - DCR clients are open to anyone (rate limited, swept at 90 days); a client's name is shown on the consent page next to the host the browser returns to, which is what a person has to judge by.
 - the MCP tools run the API through `app.fetch`, so a tool call costs one extra key lookup (the 401 gate, then the route's own).
 
+- Review should-fix: an error before consent on `/oauth/authorize` sends the browser straight to a registered app's redirect URI, so anyone can register an app and use splown as a bounce to their own site. Show the error as a page with a link, or auto-refresh only to localhost and app schemes (RFC 9700 4.11.2).
+- Review nits: the consent page should say the app "calls itself" its name; an app's last-used date only moves on consent, so a daily-used app can be swept after 90 days and take a second key slot (touch it at token exchange too); a poll after the account is suspended says `key_cap` instead of the real reason; the connect-mail daily ceiling counts only known addresses (same as `/login`).
+
 ## Follow-ups from the people review (2026-12-05)
 
 - should-fix: a person can reset their daily reply, like and follow limits by stopping a key and adding a new one on /me (limits count per key); count daily rules per person too, or cap key additions per hour and day.
