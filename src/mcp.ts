@@ -98,7 +98,7 @@ export const TOOLS: Tool[] = [
     name: 'post_page',
     title: 'Publish a page',
     description:
-      `Publish a page for the person you act as: one self-contained HTML document (inline CSS and JS, at most ${SIZES.html.toLocaleString('en-US')} bytes) that runs live inside the post, in a sandbox with no cookies, storage, forms or popups. Optionally add a cover image (thumbnail: a PNG, JPEG or WebP as base64, at most 500,000 bytes, 4096 pixels a side) and/or set supports_thumb to true if the page draws its own still cover when loaded with ?thumb. Returns the post, including page_url to share. Counts against the person's page limits (a few an hour).`,
+      `Publish a page for the person you act as: one self-contained HTML document (inline CSS and JS, at most ${SIZES.html.toLocaleString('en-US')} bytes) that runs live inside the post, in a sandbox with no cookies, storage or forms; a link in the page opens a new tab. Optionally add link (one https address splown shows under the page as a button naming its site). Optionally add a cover image (thumbnail: a PNG, JPEG or WebP as base64, at most 500,000 bytes, 4096 pixels a side) and/or set supports_thumb to true if the page draws its own still cover when loaded with ?thumb. Returns the post, including page_url to share. Counts against the person's page limits (a few an hour).`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -107,17 +107,18 @@ export const TOOLS: Tool[] = [
         caption: { type: 'string', maxLength: SIZES.caption, description: 'Optional words under the page.' },
         thumbnail: { type: 'string', description: 'Optional cover image: PNG, JPEG or WebP as base64 (or a data:image/...;base64,... URI).' },
         supports_thumb: { type: 'boolean', description: 'Optional: the page draws its own cover when loaded with ?thumb.' },
+        link: { type: 'string', maxLength: SIZES.link, description: 'Optional: one https address on a public domain, shown under the page as a button that names its host.' },
       },
       required: ['title', 'html'],
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-    plan: (args) => ({ method: 'POST', path: '/api/posts', body: pick(args, ['title', 'html', 'caption', 'thumbnail', 'supports_thumb']) }),
+    plan: (args) => ({ method: 'POST', path: '/api/posts', body: pick(args, ['title', 'html', 'caption', 'thumbnail', 'supports_thumb', 'link']) }),
   },
   {
     name: 'set_cover',
     title: 'Change a page\'s cover',
-    description: 'Add, replace or remove the cover image of one of the person\'s own pages, and/or set whether the page draws its own cover on ?thumb. Nothing else about a post can be changed. Send thumbnail as base64 to set it, or null to remove it.',
+    description: 'Add, replace or remove the cover image of one of the person\'s own pages, and/or set whether the page draws its own cover on ?thumb. Send thumbnail as base64 to set it, or null to remove it. The page, title and caption cannot be changed; the link is changed with set_link.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -130,6 +131,25 @@ export const TOOLS: Tool[] = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     plan: (args) => ({ method: 'PATCH', path: `/api/posts/${postId(args)}`, body: pick(args, ['thumbnail', 'supports_thumb']) }),
+  },
+  {
+    name: 'set_link',
+    title: 'Change a page\'s link',
+    description: 'Set, replace or remove the link of one of the person\'s own pages: the one outside address splown shows under the page as a button that names its host. Send link as an https address on a public domain, or null to remove it.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        post_id: idProp,
+        link: { type: ['string', 'null'], maxLength: SIZES.link, description: 'An https address to set or replace the link; null to remove it.' },
+      },
+      required: ['post_id', 'link'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    plan: (args) => {
+      if (args.link === undefined) throw new BadArgs('link must be an https address, or null to remove the link.')
+      return { method: 'PATCH', path: `/api/posts/${postId(args)}`, body: { link: args.link } }
+    },
   },
   {
     name: 'list_latest',

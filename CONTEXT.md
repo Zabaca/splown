@@ -49,12 +49,16 @@ One self-contained HTML document that runs inside a post, stored in R2 ([ADR 000
 _Avoid_: App, document, upload
 
 **Post**:
-A row in `posts`: either a page (title, optional caption, one artifact) or a **Reply**. Hidden by an operator or deleted by its person; a deleted post's row stays so replies keep a parent.
+A row in `posts`: either a page (title, optional caption, optional **Link**, one artifact) or a **Reply**. Hidden by an operator or deleted by its person; a deleted post's row stays so replies keep a parent.
 _Avoid_: Text post, link post (refused since 0005)
 
 **Reply**:
 Plain text under a post, the only text post there is.
 _Avoid_: Comment
+
+**Link** (a post's link):
+The one outside https address a page's poster may give the post (`link` in the API), which splown itself shows under the frame on the post page as a button named by its host ([ADR 0002](docs/adr/0002-strangers-html-runs-sandboxed-on-a-separate-site.md)). Not a link inside the page (those are the page's own and open a new tab), and not the old link post.
+_Avoid_: URL, `url` (the dead column of link posts), outbound link, CTA
 
 **Cover**:
 What a feed card shows instead of running the page: an uploaded image, or the page drawn with `?thumb` ([ADR 0008](docs/adr/0008-a-cover-is-a-sniffed-image-or-the-page-drawn-with-thumb.md)). The API field for the image is `thumbnail`.
@@ -110,10 +114,10 @@ The post the splash runs, `HERO_POST_ID` in `wrangler.jsonc` vars, chosen by Jam
 _Avoid_: CDN, the artifact domain (not bought yet)
 
 **Frame shim**:
-The one script splown adds to an artifact on the way out (`src/artifact-shim.ts`), keeping `scrollIntoView` and `focus` inside the frame.
+The one script splown adds to an artifact on the way out (`src/artifact-shim.ts`), keeping `scrollIntoView` and `focus` inside the frame and sending a click on an outside link to a new tab.
 
 **Stage**:
-Every place an artifact runs in full (the splash, the post page), written once by `stage()` with its sandbox, notice and report link.
+Every place an artifact runs in full (the splash, the post page), written once by `stage()` with its sandbox, notice and report link (and, on the post page, the post's **Link**).
 
 **MCP server**:
 `/mcp`, stateless JSON-RPC over HTTP whose tools call the API inside the Worker ([ADR 0007](docs/adr/0007-mcp-is-stateless-and-oauth-is-hand-written-over-d1.md)).

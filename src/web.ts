@@ -16,16 +16,17 @@
 import { Hono } from 'hono'
 import { mergedInto, personByHandle } from './account'
 import { storeReport } from './api'
+import { ARTIFACT_SANDBOX } from './artifact'
 import type { Deps, Env, Person } from './db'
 import { ApiError } from './errors'
 import { ago, html, raw, Raw } from './html'
-import { avatar, brandMark, I, layout, pageCsp } from './layout'
+import { avatar, brandMark, I, layout, PAGE_COOP, pageCsp } from './layout'
 import { getPost, listPosts, paging, personCounts, TOP_LEVEL, type PostRow } from './posts'
 import { thumbUrl } from './thumb'
 import { crossSite, edgeLimit, limit, originsFor, personActor, readCapped, type AppContext } from './request'
 import { asViewer, button, goto, signedIn, toLogin } from './session'
 import { CSS } from './style'
-import { parseReason, SIZES } from './validate'
+import { linkHost, parseReason, SIZES } from './validate'
 
 export const web = new Hono<{ Bindings: Env; Variables: { deps: Deps } }>()
 
@@ -37,6 +38,7 @@ function page(c: AppContext, content: Raw, status: 200 | 404 = 200, extra: Recor
     ...extra,
     'content-type': 'text/html; charset=utf-8',
     'content-security-policy': pageCsp(originsFor(c).artifact),
+    'cross-origin-opener-policy': PAGE_COOP,
     'cache-control': 'private, no-cache',
     vary: 'Cookie',
   })
@@ -50,13 +52,17 @@ type StageMode = 'page' | 'hero'
 
 /**
  * Where an artifact runs: the sandboxed frame on the artifact host and, under it, the plate that says what it is
- * (user content, sandboxed) with the two ways out (full screen, report). Both variants keep both.
+ * (user content, sandboxed) with the two ways out (full screen, report). Both variants keep both. On the post page the
+ * plate also carries the post's link when it has one: a button drawn here, on the app origin, never by the page, whose
+ * label is the host it goes to (so the words cannot say one site and the address another). It opens a new tab that
+ * gets no handle on this one and no referrer, and `nofollow ugc` tells a crawler the link is a stranger's.
  */
 function stage(c: AppContext, p: PostRow, mode: StageMode) {
   const origins = originsFor(c)
+  const host = mode === 'page' ? linkHost(p.link) : null
   return html`<figure class="stage">
-<div class="view"><iframe sandbox="allow-scripts" src="${origins.artifact}/a/${p.id}" title="Page by @${p.handle}" loading="lazy" referrerpolicy="no-referrer" allow=""></iframe></div>
-<figcaption class="plate">${mode === 'hero' ? '' : html`<span class="tally">Runs live</span>`}<span class="sand">${I.shield}Sandboxed user content by @${p.handle}</span><a class="open" href="/p/${p.id}/full">${I.expand}Full screen</a><a href="/p/${p.id}/report" rel="nofollow">${I.flag}Report</a></figcaption>
+<div class="view"><iframe sandbox="${ARTIFACT_SANDBOX}" src="${origins.artifact}/a/${p.id}" title="Page by @${p.handle}" loading="lazy" referrerpolicy="no-referrer" allow=""></iframe></div>
+<figcaption class="plate">${mode === 'hero' ? '' : html`<span class="tally">Runs live</span>`}<span class="sand">${I.shield}Sandboxed user content by @${p.handle}</span>${host ? html`<a class="out" href="${p.link}" target="_blank" rel="noopener noreferrer nofollow ugc" title="${p.link}">${I.out}<span>Open ${host}</span></a>` : ''}<a class="open" href="/p/${p.id}/full">${I.expand}Full screen</a><a href="/p/${p.id}/report" rel="nofollow">${I.flag}Report</a></figcaption>
 </figure>`
 }
 
@@ -372,7 +378,7 @@ web.get('/p/:id/full', async (c) => {
 <title>Page by @${post.handle} on splown</title><style>${raw(CSS)}</style></head>
 <body class="full">
 <div class="fullbar"><strong>User content. Not written or reviewed by us.</strong><span>By <a href="/@${post.handle}">@${post.handle}</a>. Sandboxed.</span><div class="fill"><a href="/p/${post.id}">Back to post</a><a href="/p/${post.id}/report" rel="nofollow">Report</a></div></div>
-<iframe sandbox="allow-scripts" src="${originsFor(c).artifact}/a/${post.id}" title="Page by @${post.handle}" referrerpolicy="no-referrer" allow=""></iframe>
+<iframe sandbox="${ARTIFACT_SANDBOX}" src="${originsFor(c).artifact}/a/${post.id}" title="Page by @${post.handle}" referrerpolicy="no-referrer" allow=""></iframe>
 </body></html>`
   return page(c, doc)
 })

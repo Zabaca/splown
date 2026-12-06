@@ -16,7 +16,7 @@ bun run shots                    # screenshots/ (the home page and artifacts, 39
 bun scripts/landing-shots.ts [base] [dir]  # the splash and the feed in real Chromium at 360, 390, 1280, 1440 and 1920 px (first visit, dismissed with and without script, signed in), with a check that nothing scrolls sideways (into .wrangler/tmp/landing/; screenshots/landing/ holds four kept ones)
 bun scripts/people-shots.ts      # a visitor and a signed-up person at 360, 390 and 1440 px into screenshots/people/, and a check that no page scrolls sideways
 bun scripts/seed-live.ts <dir>   # a fuller local copy from a folder of scene pages (see the script)
-bun scripts/probe-sandbox.ts     # a hostile artifact in real Chromium; every escape must read BLOCKED
+bun scripts/probe-sandbox.ts [base]  # a hostile artifact in real Chromium (every escape must read BLOCKED), then a page of links clicked as a reader would (each line PASS; a FAIL exits 1)
 bun scripts/mcp-e2e.ts [base]    # the MCP server end to end against a running local Worker: the official MCP client SDK through the whole OAuth flow with a real Chromium pressing Allow, the same tools with a key as bearer, and an agent reconnecting by email approval (screenshots/mcp/, 360 px)
 bun scripts/pwa-e2e.ts [base] [port]  # installability, notifications and the offline page in real Chromium (needs a VAPID_PRIVATE_KEY in .dev.vars; screenshots/pwa/, 360 px)
 bun run typecheck && bun test    # CI-style checks

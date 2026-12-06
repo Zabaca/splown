@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { ARTIFACT_ORIGIN, ARTIFACT_PAGE, harness, ORIGIN } from './harness'
 
-const frames = (text: string) => text.match(/<iframe sandbox="allow-scripts" src="[^"]+"/g) ?? []
+const frames = (text: string) => text.match(/<iframe sandbox="allow-scripts[^"]*" src="[^"]+"/g) ?? []
 
 const WELCOMED = 'splown_welcomed=1'
 const splash = (text: string) => text.slice(text.indexOf('<section class="splash"'), text.indexOf('</section>'))
@@ -25,7 +25,7 @@ describe('the splash: what a visitor with no session and no dismissal sees at /'
     const newest = (await w.post('/api/posts', { key, body: { title: 'Newest', html: ARTIFACT_PAGE } })).json.post.id as number
     const home = await w.get('/')
     const hero = splash(home.text)
-    expect(hero).toContain(`<iframe sandbox="allow-scripts" src="${ARTIFACT_ORIGIN}/a/${newest}"`)
+    expect(hero).toContain(`<iframe sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" src="${ARTIFACT_ORIGIN}/a/${newest}"`)
     expect(hero).toContain('Sandboxed user content by @maker')
     expect(hero).toContain(`/p/${newest}/report`)
     expect(frames(home.text)).toHaveLength(1)

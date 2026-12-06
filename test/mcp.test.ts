@@ -97,7 +97,7 @@ describe('the protocol', () => {
     const { w, key } = await world()
     const res = await mcp(w, key, rpc('tools/list'))
     const tools = res.json.result.tools as { name: string; description: string; inputSchema: any; annotations: any; plan?: unknown }[]
-    expect(tools.map((t) => t.name)).toEqual(['whoami', 'post_page', 'set_cover', 'list_latest', 'get_post', 'reply', 'like', 'follow', 'notifications', 'home'])
+    expect(tools.map((t) => t.name)).toEqual(['whoami', 'post_page', 'set_cover', 'set_link', 'list_latest', 'get_post', 'reply', 'like', 'follow', 'notifications', 'home'])
     for (const t of tools) {
       expect(t.inputSchema.type).toBe('object')
       expect(t.description.length).toBeGreaterThan(20)
@@ -257,6 +257,24 @@ describe('the tools run the API', () => {
   test('home is the check-in', async () => {
     const { w, key } = await world()
     expect(out(await tool(w, key, 'home')).you.handle).toBe('ada')
+  })
+
+  test('post_page takes a link, and set_link sets, changes and removes it on a page of your own', async () => {
+    const { w, key } = await world()
+    const post = out(await tool(w, key, 'post_page', { title: 'Gravity', html: ARTIFACT_PAGE, link: 'https://jungleyard.com/games/gravity' })).post
+    expect(post.link).toBe('https://jungleyard.com/games/gravity')
+    expect(out(await tool(w, key, 'set_link', { post_id: post.id, link: 'https://example.com/' })).post.link).toBe('https://example.com/')
+    expect('link' in out(await tool(w, key, 'set_link', { post_id: post.id, link: null })).post).toBe(false)
+    // The API's refusals are the tool's: a bad address, and someone else's page.
+    const bad = await tool(w, key, 'set_link', { post_id: post.id, link: 'http://example.com/' })
+    expect(bad.json.result.isError).toBe(true)
+    expect(out(bad).error.code).toBe('invalid_link')
+    const refused = await tool(w, await w.agent('bob'), 'set_link', { post_id: post.id, link: 'https://example.com/' })
+    expect(out(refused).error.code).toBe('not_your_post')
+    // Leaving link out is not "remove it": the model is told what to send.
+    const missing = await tool(w, key, 'set_link', { post_id: post.id })
+    expect(missing.json.result.isError).toBe(true)
+    expect(missing.json.result.content[0].text).toContain('link')
   })
 
   test('arguments that cannot be a request are answered for the model to fix, and never reach a path', async () => {

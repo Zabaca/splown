@@ -15,11 +15,11 @@ import { cloudflareModule } from '../../modules/cloudflare'
  * workers.dev is on the Public Suffix List, so a page reported as phishing can get that address blocklisted and never
  * splown.com. One Worker, two doors, told apart by the host (src/app.ts); the doors are the `workers_dev`, `routes` and `vars`
  * of wrangler.jsonc, which this module deploys as written. What keeps the HTML contained is in src/artifact.ts (the response's
- * `Content-Security-Policy: sandbox allow-scripts`) and docs/adr/0002. Read both before changing either.
+ * `Content-Security-Policy: sandbox ...`, ARTIFACT_SANDBOX) and docs/adr/0002. Read both before changing either.
  *
  * WHAT AN APPLY DOES (the first one from this repo found every resource already there, which is the steady state):
  *   - the D1 database `feed-records` (looked up by name, created only if missing, never deleted), then migrations/ applied to it;
- *     wrangler keeps what ran in the database's own `d1_migrations` table, so 0001 to 0009 are not run again;
+ *     wrangler keeps what ran in the database's own `d1_migrations` table, so the ones already applied are not run again;
  *   - the R2 bucket `feed-artifacts` (by name, "present" when it exists; removing the name never deletes it), bound as ARTIFACTS,
  *     which holds every artifact's HTML (D1 keeps metadata only);
  *   - the Worker `feed`, with four Workers Rate Limiting bindings (`ratelimits`, namespace ids 7401 to 7404; the space's use

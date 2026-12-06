@@ -16,6 +16,15 @@ import { CSS } from './style'
 export const pageCsp = (artifactOrigin: string) =>
   `default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; frame-src ${artifactOrigin}; img-src 'self' ${artifactOrigin}; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`
 
+/**
+ * `Cross-Origin-Opener-Policy` for the public pages (every page that can hold a stage). An artifact may open a new tab
+ * (ADR 0002, 2026-12-06), and a tab opened by a frame normally keeps a handle on its opener, through which a browser
+ * that follows the standard lets it navigate this tab while the reader looks at the new one. With this header the
+ * browser opens every tab a cross-origin frame of ours asks for as `noopener`, whatever the page's script asked for,
+ * so the new tab has no handle at all. scripts/probe-sandbox.ts checks it in Chromium.
+ */
+export const PAGE_COOP = 'same-origin'
+
 const hue = (handle: string) => [...handle].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 360, 7)
 
 export const avatar = (handle: string, name: string, big = false) =>
@@ -25,6 +34,7 @@ export const avatar = (handle: string, name: string, big = false) =>
 const icon = (paths: string) => raw(`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`)
 export const I = {
   shield: icon('<path d="M12 3l7.5 3v5.2c0 4.6-3.1 8.2-7.5 9.8-4.4-1.6-7.5-5.2-7.5-9.8V6L12 3z"/>'),
+  out: icon('<path d="M14 4h6v6M20 4l-9 9M18 13.5V19a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5.5"/>'),
   expand: icon('<path d="M14 4h6v6M10 20H4v-6M20 4l-6.5 6.5M4 20l6.5-6.5"/>'),
   heart: icon('<path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.3a4.3 4.3 0 0 1 7.5 2.5C19.5 15.4 12 20 12 20z"/>'),
   comment: icon('<path d="M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-8.5L6 20v-4H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/>'),
