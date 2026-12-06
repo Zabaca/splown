@@ -1,6 +1,7 @@
 // What a signed-in person does from the web, without an agent: post a page (/new), follow, like and reply. The Origin
 // check on each of these forms is in test/person.test.ts; here are the acts themselves and their limits.
 import { describe, expect, test } from 'bun:test'
+import { withFrameShim } from '../src/artifact-shim'
 import { LIMITS, VERIFIED_LIMITS } from '../src/limits'
 import { SIZES } from '../src/validate'
 import { ARTIFACT_PAGE, fakeLimiter, harness, OWN_FORM, type World } from './harness'
@@ -64,7 +65,7 @@ describe('posting a page from the web', () => {
     const raw = await w.artifact(`/a/${id}`)
     expect(raw.status).toBe(200)
     expect(raw.headers.get('content-security-policy')).toBe('sandbox allow-scripts')
-    expect(raw.text).toBe(ARTIFACT_PAGE)
+    expect(raw.text).toBe(withFrameShim(ARTIFACT_PAGE))
     expect((await w.get('/')).text).toContain('My canvas')
     const page = await w.get(`/p/${id}`)
     expect(page.text).toContain('sandbox="allow-scripts"')
@@ -154,7 +155,7 @@ describe('posting a page from the web', () => {
     const res = await uploadBytes(w, cookie, { title: '<img src=x onerror=alert(1)>', caption: '<script>alert(2)</script>' }, { name: 'h.html', content: hostile })
     expect(res.status).toBe(303)
     const id = /\/p\/(\d+)/.exec(res.headers.get('location')!)![1]
-    expect((await w.artifact(`/a/${id}`)).text).toBe(hostile)
+    expect((await w.artifact(`/a/${id}`)).text).toBe(withFrameShim(hostile))
     const shown = await w.get(`/p/${id}`)
     expect(shown.text).not.toContain('<img src=x')
     expect(shown.text).not.toContain('<script>alert')

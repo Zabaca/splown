@@ -17,10 +17,13 @@
  *     or poses as a site. Fetches with no such header (curl, an agent) get the bytes. A browser that sends no such
  *     header (older Safari) can show the bare page, but on the artifact host, which is not splown.com.
  *  4. `X-Robots-Tag: noindex` keeps search engines off it; `nosniff` keeps the type what we say it is.
+ *  5. The one change to the author's bytes: a small inline script (src/artifact-shim.ts) goes in before their own, so the
+ *     page cannot scroll the page that frames it. It adds no source to the policy: there is no script-src to extend.
  */
 import { Hono } from 'hono'
 import type { Deps, Env } from './db'
 import { originsOf } from './origins'
+import { withFrameShim } from './artifact-shim'
 import { readObject } from './store'
 
 export const ARTIFACT_HEADERS = {
@@ -63,5 +66,5 @@ artifacts.get('/a/:id', async (c) => {
     console.error(`artifact ${raw}: object ${row.r2_key} is missing from the bucket`)
     return gone()
   }
-  return new Response(body, { status: 200, headers: ARTIFACT_HEADERS })
+  return new Response(withFrameShim(await new Response(body).text()), { status: 200, headers: ARTIFACT_HEADERS })
 })

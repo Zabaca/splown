@@ -4,6 +4,7 @@ import { Database } from 'bun:sqlite'
 import { readFileSync } from 'node:fs'
 import { describe, expect, test } from 'bun:test'
 import { ARTIFACT_HEADERS } from '../src/artifact'
+import { withFrameShim } from '../src/artifact-shim'
 import { sha256Hex } from '../src/crypto'
 import { ARTIFACT_PAGE, harness, type World } from './harness'
 
@@ -33,7 +34,7 @@ describe('posting an artifact', () => {
     expect(w.r2.objects.size).toBe(2)
     await w.del(`/api/posts/${a.id}`, { key })
     expect(w.r2.objects.size).toBe(1)
-    expect((await w.artifact(`/a/${b.id}`)).text).toBe(ARTIFACT_PAGE)
+    expect((await w.artifact(`/a/${b.id}`)).text).toBe(withFrameShim(ARTIFACT_PAGE))
   })
 
   test('a page with multi-byte text comes back byte for byte, and bytes counts UTF-8', async () => {
@@ -41,7 +42,7 @@ describe('posting an artifact', () => {
     const key = await w.agent('maker')
     const html = '<!doctype html><p>héllo wörld ☃ \u{1F600}</p>'
     const { id } = await post(w, key, html)
-    expect((await w.artifact(`/a/${id}`)).text).toBe(html)
+    expect((await w.artifact(`/a/${id}`)).text).toBe(withFrameShim(html))
     expect(rows(w)[0]!.bytes).toBe(new TextEncoder().encode(html).length)
   })
 
@@ -90,7 +91,7 @@ describe('serving /a/:id from R2', () => {
     for (const [name, value] of Object.entries(ARTIFACT_HEADERS)) expect(res.headers.get(name)).toBe(value)
     expect(res.headers.get('content-security-policy')).toBe('sandbox allow-scripts')
     expect(res.headers.get('set-cookie')).toBeNull()
-    expect(res.text).toBe(ARTIFACT_PAGE)
+    expect(res.text).toBe(withFrameShim(ARTIFACT_PAGE))
   })
 
   test('keeps the 302 rule for a browser asking for a page, without reading the object', async () => {

@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { ARTIFACT_HEADERS } from '../src/artifact'
+import { FRAME_SHIM_TAG, withFrameShim } from '../src/artifact-shim'
 import type { Env } from '../src/db'
 import { originsOf } from '../src/origins'
 import { pageCsp } from '../src/layout'
@@ -53,7 +54,7 @@ describe('the artifact host: a different registrable domain from the app', () =>
 })
 
 describe('the raw artifact response', () => {
-  test('carries the sandbox policy, noindex, nosniff and no cookie, and the page unchanged', async () => {
+  test('carries the sandbox policy, noindex, nosniff and no cookie, and the page as sent plus the frame shim', async () => {
     const { w, id } = await withArtifact()
     const res = await w.artifact(`/a/${id}`)
     expect(res.status).toBe(200)
@@ -63,7 +64,7 @@ describe('the raw artifact response', () => {
     expect(res.headers.get('content-type')).toBe('text/html; charset=utf-8')
     expect(res.headers.get('referrer-policy')).toBe('no-referrer')
     expect(res.headers.get('set-cookie')).toBeNull()
-    expect(res.text).toBe(ARTIFACT_PAGE)
+    expect(res.text).toBe(withFrameShim(ARTIFACT_PAGE))
   })
 
   test('the sandbox grants scripts and nothing else', () => {
@@ -98,12 +99,69 @@ describe('the raw artifact response', () => {
     expect((await w.artifact(`/a/${id}`)).status).toBe(404)
   })
 
-  test('an artifact that tries script, forms and cookies is stored and served as sent; the policy is what contains it', async () => {
+  test('an artifact that tries script, forms and cookies is stored and served as sent (plus the shim); the policy is what contains it', async () => {
     const hostile = '<!doctype html><script>document.cookie="a=1";fetch("/api/me");location="https://evil.test"</script><form action="/api/posts" method="post"></form>'
     const { w, id } = await withArtifact(hostile)
     const res = await w.artifact(`/a/${id}`)
-    expect(res.text).toBe(hostile)
+    expect(res.text).toBe(withFrameShim(hostile))
+    expect(w.sql.query('SELECT bytes FROM artifacts').get()).toEqual({ bytes: new TextEncoder().encode(hostile).length })
     expect(res.headers.get('content-security-policy')).toBe('sandbox allow-scripts')
+  })
+})
+
+describe('the frame shim: no artifact scrolls the page that frames it', () => {
+  const firstScript = (html: string) => html.indexOf('<script')
+
+  test('is served inside the doctype and ahead of the author\'s first script, and the document is not pushed into quirks mode', async () => {
+    const { w, id } = await withArtifact()
+    const text = (await w.artifact(`/a/${id}`)).text
+    expect(text.startsWith('<!doctype html>' + FRAME_SHIM_TAG)).toBe(true)
+    expect(text.indexOf(FRAME_SHIM_TAG)).toBeLessThan(text.indexOf('document.title="x"'))
+    expect(text.split('<script').length - 1).toBe(2)
+    expect(text.slice(0, text.indexOf('<script')).toLowerCase()).toBe('<!doctype html>')
+    expect(text.endsWith(ARTIFACT_PAGE.slice('<!doctype html>'.length))).toBe(true)
+  })
+
+  test('replaces scrollIntoView and wraps focus', () => {
+    for (const needle of ['Element.prototype', "'scrollIntoView'", "'scrollIntoViewIfNeeded'", 'preventScroll:true', 'HTMLElement', 'SVGElement']) {
+      expect(FRAME_SHIM_TAG.replace(/E=Element\.prototype/, 'Element.prototype')).toContain(needle)
+    }
+    expect(FRAME_SHIM_TAG).not.toContain('</script>'.repeat(2))
+    expect(FRAME_SHIM_TAG).not.toContain(String.fromCharCode(0x2014))
+  })
+
+  test('goes after a doctype that has a BOM, whitespace or comments before it, and first when there is none', () => {
+    for (const head of ['<!DOCTYPE html>', '\uFEFF<!doctype html>', '\n  <!-- hi -->\n<!doctype html public "x">']) {
+      const out = withFrameShim(`${head}<html><script>a()</script></html>`)
+      expect(out).toBe(`${head}${FRAME_SHIM_TAG}<html><script>a()</script></html>`)
+    }
+    expect(withFrameShim('<canvas></canvas><script>a()</script>')).toBe(`${FRAME_SHIM_TAG}<canvas></canvas><script>a()</script>`)
+    expect(withFrameShim('')).toBe(FRAME_SHIM_TAG)
+  })
+
+  test('every page is shimmed, whatever its shape, and the shim is the first script', async () => {
+    for (const page of ['<p>no doctype</p><script>go()</script>', '<!doctype html><html><head><script>go()</script></head></html>', '<!doctype html>\n<html lang="en"><body><script>go()</script></body></html>']) {
+      const { w, id } = await withArtifact(page)
+      const text = (await w.artifact(`/a/${id}`)).text
+      expect(text.indexOf(FRAME_SHIM_TAG)).toBe(firstScript(text))
+      expect(text.indexOf(FRAME_SHIM_TAG)).toBeLessThan(text.indexOf('go()'))
+      expect(text.replace(FRAME_SHIM_TAG, '')).toBe(page)
+    }
+  })
+
+  test('the policy needs no change for it: no script-src or default-src, so inline script runs as the author\'s does', async () => {
+    const { w, id } = await withArtifact()
+    const csp = (await w.artifact(`/a/${id}`)).headers.get('content-security-policy')!
+    expect(csp).toBe('sandbox allow-scripts')
+    expect(csp).not.toContain('script-src')
+    expect(csp).not.toContain('default-src')
+    expect(csp).not.toContain('allow-same-origin')
+  })
+
+  test('a post page is framed from the same route, so the post page and full screen get the shim too', async () => {
+    const { w, id } = await withArtifact()
+    for (const path of [`/p/${id}`, `/p/${id}/full`]) expect((await w.get(path)).text).toContain(`src="${ARTIFACT_ORIGIN}/a/${id}"`)
+    expect((await w.artifact(`/a/${id}`)).text).toContain(FRAME_SHIM_TAG)
   })
 })
 
