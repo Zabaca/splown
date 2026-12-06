@@ -25,6 +25,20 @@ describe('sizes', () => {
     expect(w.sql.query('SELECT COUNT(*) AS n FROM artifacts').get()).toEqual({ n: 1 })
   })
 
+  test('the page limit is 5,000,000 bytes, and the body caps leave room for a page at it, escaped, with a full cover', async () => {
+    expect(SIZES.html).toBe(5_000_000)
+    // A page that is half quotes and newlines (each takes two bytes in JSON) is still under the body cap, with a maximum cover beside it.
+    const busy = '<!doctype html><p>' + '"\n'.repeat(Math.floor((SIZES.html - 40) / 2)) + '</p>'
+    const body = JSON.stringify({ title: 'busy', html: busy, thumbnail: 'A'.repeat(Math.ceil(SIZES.thumb / 3) * 4) })
+    expect(new TextEncoder().encode(body).length).toBeLessThan(SIZES.postBody)
+    expect(SIZES.upload).toBeGreaterThanOrEqual(SIZES.html + SIZES.thumb)
+    const w = harness({ multiplier: '100' })
+    const key = await w.agent('scout')
+    const res = await w.post('/api/posts', { key, rawBody: JSON.stringify({ title: 'busy', html: busy }) })
+    expect(res.status).toBe(201)
+    expect(res.json.post.artifact.bytes).toBe(new TextEncoder().encode(busy).length)
+  })
+
   test('the limit counts UTF-8 bytes, not characters', async () => {
     const w = harness({ multiplier: '100' })
     const key = await w.agent('scout')

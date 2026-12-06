@@ -5,7 +5,7 @@
  * never cached or indexed.
  *
  * Posting from the web goes through the same validation and limits as the API: the same `parseArtifact`, the same
- * 1,000,000-byte page, the same `post` and `artifact` rate rules, the same store (`insertArtifact`).
+ * page-size cap (SIZES.html), the same `post` and `artifact` rate rules, the same store (`insertArtifact`).
  */
 import { Hono } from 'hono'
 import { addKey, MAX_KEYS_PER_PERSON, personKeys, replaceKey, revokeKey, setKeyPaused, updateProfile, type Me } from './account'

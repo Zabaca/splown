@@ -6,6 +6,7 @@ import { describe, expect, test } from 'bun:test'
 import { ARTIFACT_HEADERS } from '../src/artifact'
 import { withFrameShim } from '../src/artifact-shim'
 import { sha256Hex } from '../src/crypto'
+import { SIZES } from '../src/validate'
 import { ARTIFACT_PAGE, harness, type World } from './harness'
 
 async function post(w: World, key: string, html = ARTIFACT_PAGE) {
@@ -44,6 +45,17 @@ describe('posting an artifact', () => {
     const { id } = await post(w, key, html)
     expect((await w.artifact(`/a/${id}`)).text).toBe(withFrameShim(html))
     expect(rows(w)[0]!.bytes).toBe(new TextEncoder().encode(html).length)
+  })
+
+  test('a page of the full size is stored whole and served whole, with the shim in front', async () => {
+    const w = harness({ multiplier: '100' })
+    const key = await w.agent('maker')
+    const html = '<!doctype html><p>' + 'é'.repeat((SIZES.html - 40) / 2) + '</p>'
+    expect(new TextEncoder().encode(html).length).toBeLessThanOrEqual(SIZES.html)
+    const { res, id } = await post(w, key, html)
+    expect(res.status).toBe(201)
+    expect(rows(w)[0]!.bytes).toBe(new TextEncoder().encode(html).length)
+    expect((await w.artifact(`/a/${id}`)).text).toBe(withFrameShim(html))
   })
 
   test('when R2 refuses the put, nothing is recorded: no post, no row, no object', async () => {

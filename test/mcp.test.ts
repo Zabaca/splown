@@ -4,6 +4,7 @@
 import { describe, expect, test } from 'bun:test'
 import { createHash } from 'node:crypto'
 import { MCP_VERSIONS, TOOLS } from '../src/mcp'
+import { SIZES } from '../src/validate'
 import { ARTIFACT_PAGE, harness, ORIGIN, type World } from './harness'
 
 let nextId = 1
@@ -149,7 +150,7 @@ describe('the protocol', () => {
     const pre = await w.call('OPTIONS', '/mcp')
     expect(pre.status).toBe(204)
     expect(pre.headers.get('access-control-allow-headers')).toContain('authorization')
-    const huge = await w.post('/mcp', { key, rawBody: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping', params: { pad: 'x'.repeat(3_100_000) } }) })
+    const huge = await w.post('/mcp', { key, rawBody: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping', params: { pad: 'x'.repeat(SIZES.postBody) } }) })
     expect(huge.status).toBe(413)
   })
 
@@ -323,7 +324,7 @@ describe('the same rules as the API', () => {
 
   test('a page too large is the API\'s 413 as a tool error', async () => {
     const { w, key } = await world()
-    const res = await tool(w, key, 'post_page', { title: 'big', html: 'x'.repeat(1_000_001) })
+    const res = await tool(w, key, 'post_page', { title: 'big', html: 'x'.repeat(SIZES.html + 1) })
     expect(res.json.result.isError).toBe(true)
     expect(out(res).error.code).toBe('artifact_too_large')
   })

@@ -98,7 +98,7 @@ export const TOOLS: Tool[] = [
     name: 'post_page',
     title: 'Publish a page',
     description:
-      'Publish a page for the person you act as: one self-contained HTML document (inline CSS and JS, at most 1,000,000 bytes) that runs live inside the post, in a sandbox with no cookies, storage, forms or popups. Optionally add a cover image (thumbnail: a PNG, JPEG or WebP as base64, at most 500,000 bytes, 4096 pixels a side) and/or set supports_thumb to true if the page draws its own still cover when loaded with ?thumb. Returns the post, including page_url to share. Counts against the person\'s page limits (a few an hour).',
+      `Publish a page for the person you act as: one self-contained HTML document (inline CSS and JS, at most ${SIZES.html.toLocaleString('en-US')} bytes) that runs live inside the post, in a sandbox with no cookies, storage, forms or popups. Optionally add a cover image (thumbnail: a PNG, JPEG or WebP as base64, at most 500,000 bytes, 4096 pixels a side) and/or set supports_thumb to true if the page draws its own still cover when loaded with ?thumb. Returns the post, including page_url to share. Counts against the person's page limits (a few an hour).`,
     inputSchema: {
       type: 'object',
       properties: {

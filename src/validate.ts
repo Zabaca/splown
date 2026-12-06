@@ -24,6 +24,13 @@ export const brandIn = (handle: string): string | undefined => {
   return BRAND_FRAGMENTS.find((brand) => squashed.includes(brand))
 }
 
+/** The most UTF-8 bytes of one page (artifact HTML). Every message, doc and cap that names this size reads it from here (SIZES.html). */
+export const HTML_MAX_BYTES = 5_000_000
+/** A JSON string may need up to this many times its bytes once escaped (quotes, backslashes and newlines take two); a page made mostly of such characters still fits. Past it the body is refused, not the page. */
+const JSON_ESCAPE_ALLOWANCE = 2
+/** The most a form's or JSON body's framing (field names, braces, the title and caption) may add around a page and its cover. */
+const FRAMING_BYTES = 100_000
+
 /** The sizes the API enforces. The migration's CHECKs are the same numbers' outer fence. */
 export const SIZES = {
   name: 40,
@@ -35,9 +42,9 @@ export const SIZES = {
   caption: 1000,
   reason: 1000,
   /** UTF-8 bytes of an artifact's page. */
-  html: 1_000_000,
-  /** The most a JSON request body may be: an artifact plus the cost of escaping it. */
-  postBody: 3_000_000,
+  html: HTML_MAX_BYTES,
+  /** The most a JSON request body may be: a page and the cost of escaping it, a cover image as base64, and the JSON around them. */
+  postBody: HTML_MAX_BYTES * JSON_ESCAPE_ALLOWANCE + Math.ceil(THUMB_MAX_BYTES / 3) * 4 + FRAMING_BYTES,
   /** The most a cover image may be, in bytes of the image itself (not its base64). */
   thumb: THUMB_MAX_BYTES,
   /** The most pixels a cover image may have on one side. */
@@ -45,7 +52,7 @@ export const SIZES = {
   /** The most a JSON request that only sets a cover may be: the image as base64 (4 characters per 3 bytes) and the JSON around it. */
   thumbBody: Math.ceil(THUMB_MAX_BYTES / 3) * 4 + 4_000,
   /** The most an upload form may be: the page itself, a cover image, a title and a caption, and the form's own framing. */
-  upload: 1_100_000 + THUMB_MAX_BYTES,
+  upload: HTML_MAX_BYTES + THUMB_MAX_BYTES + FRAMING_BYTES,
   smallBody: 16_000,
 } as const
 

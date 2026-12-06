@@ -46,7 +46,7 @@ describe('posting a page from the web', () => {
     expect(form.text).toContain('enctype="multipart/form-data"')
     expect(form.text).toContain('type="file"')
     expect(form.headers.get('cache-control')).toBe('no-store')
-    expect(form.text).toContain((1_000_000).toLocaleString('en-US'))
+    expect(form.text).toContain(SIZES.html.toLocaleString('en-US'))
   })
 
   test('an .html file with a title and caption becomes a page by the person, stored the same way as one from the API', async () => {

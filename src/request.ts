@@ -5,6 +5,7 @@ import type { Caller, Deps, Env, Person } from './db'
 import { ApiError, unauthorized } from './errors'
 import { addressBucket, enforce, hashAddress, hashEmail, type Action } from './limits'
 import { originsOf, type Origins } from './origins'
+import { SIZES } from './validate'
 
 export type AppContext = Context<{ Bindings: Env; Variables: { deps: Deps } }>
 
@@ -167,7 +168,7 @@ export async function readJson(c: AppContext, max: number): Promise<Record<strin
   }
   const declared = Number(c.req.header('content-length') ?? '0')
   const tooBig = () =>
-    new ApiError(413, 'body_too_large', `The request body is over ${max} bytes.`, 'Send less. An artifact page may be at most 1,000,000 bytes of HTML.', { limit_bytes: max })
+    new ApiError(413, 'body_too_large', `The request body is over ${max} bytes.`, `Send less. An artifact page may be at most ${SIZES.html.toLocaleString('en-US')} bytes of HTML.`, { limit_bytes: max })
   if (declared > max) throw tooBig()
   const text = await readCapped(c.req.raw, max, tooBig)
   let parsed: unknown
