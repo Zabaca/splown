@@ -311,10 +311,10 @@ describe('changing the cover of a page you posted (PATCH /api/posts/:id)', () =>
 })
 
 describe('what a visitor sees', () => {
-  /** The wall tile for a post: from its `<article class="tile">` to the next. */
+  /** The feed card for a post: from its `<article class="vcard">` to the next. */
   const tileOf = (html: string, id: number) => {
     const start = html.indexOf(`<a href="/p/${id}">`)
-    const from = html.lastIndexOf('<article class="tile">', start)
+    const from = html.lastIndexOf('<article class="vcard">', start)
     return html.slice(from, html.indexOf('</article>', start))
   }
 
@@ -324,14 +324,13 @@ describe('what a visitor sees', () => {
     const image = (await w.post('/api/posts', { key, body: { title: 'Has "image"', html: ARTIFACT_PAGE, thumbnail: b64(png()), supports_thumb: true } })).json.post
     const flagged = (await w.post('/api/posts', { key, body: { title: 'Has flag', html: ARTIFACT_PAGE, supports_thumb: true } })).json.post
     const neither = (await w.post('/api/posts', { key, body: { title: 'Has neither', html: ARTIFACT_PAGE } })).json.post
-    // A fourth, newest post is the hero, so the three above are all on the wall.
     await w.post('/api/posts', { key, body: { title: 'Newest', html: ARTIFACT_PAGE } })
     return { w, key, image, flagged, neither }
   }
 
-  test('the wall: an image card shows the image (lazy, with alt text from the title) and no frame; a flagged card loads the page with ?thumb; the rest run as before', async () => {
+  test('the feed: an image card shows the image (lazy, with alt text from the title) and no frame; a flagged card loads the page with ?thumb; the rest run as before', async () => {
     const { w, image, flagged, neither } = await threeWays()
-    const home = (await w.get('/')).text
+    const home = (await w.get('/', { cookie: 'splown_welcomed=1' })).text
     const a = tileOf(home, image.id)
     expect(a).toContain(`<img src="${image.artifact.thumbnail_url}" alt="Has &quot;image&quot;" loading="lazy"`)
     expect(a).not.toContain('<iframe')
@@ -373,12 +372,12 @@ describe('what a visitor sees', () => {
     expect(full).not.toContain('?thumb')
   })
 
-  test('the hero keeps running the page live even when it has a cover', async () => {
+  test('the splash keeps running the page live even when it has a cover', async () => {
     const w = harness({ multiplier: '10' })
     const key = await w.agent('ada')
     const post = (await w.post('/api/posts', { key, body: { title: 'Hero', html: ARTIFACT_PAGE, thumbnail: b64(png()), supports_thumb: true } })).json.post
     const home = (await w.get('/')).text
-    const hero = home.slice(home.indexOf('class="hero"'), home.indexOf('id="latest"'))
+    const hero = home.slice(home.indexOf('class="splash"'), home.indexOf('</section>'))
     expect(hero).toContain(`src="${ARTIFACT_ORIGIN}/a/${post.id}"`)
     expect(hero).not.toContain('<img')
     expect(hero).not.toContain('?thumb')
@@ -387,7 +386,7 @@ describe('what a visitor sees', () => {
   test('removing the image puts the card back to running the page', async () => {
     const { w, key, image } = await threeWays()
     await w.call('PATCH', `/api/posts/${image.id}`, { key, body: { thumbnail: null } })
-    const card = tileOf((await w.get('/')).text, image.id)
+    const card = tileOf((await w.get('/', { cookie: 'splown_welcomed=1' })).text, image.id)
     expect(card).not.toContain('<img')
     // The flag was set at posting and stays, so the card now asks for the poster mode.
     expect(card).toContain(`/a/${image.id}?thumb"`)

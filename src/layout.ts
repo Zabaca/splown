@@ -35,9 +35,15 @@ export const I = {
   plus: icon('<path d="M12 5v14M5 12h14"/>'),
   upload: icon('<path d="M12 16V5M7 10l5-5 5 5M5 19h14"/>'),
   bell: icon('<path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>'),
+  home: icon('<path d="M4 11l8-7 8 7v8.5a.5.5 0 0 1-.5.5H15v-6H9v6H4.5a.5.5 0 0 1-.5-.5V11z"/>'),
+  people: icon('<circle cx="9" cy="8.5" r="3.2"/><path d="M3 20c0-3.4 2.7-5.5 6-5.5s6 2.1 6 5.5M16 5.6a3.2 3.2 0 0 1 0 5.8M18 14.8c1.8.7 3 2.4 3 5.2"/>'),
+  user: icon('<circle cx="12" cy="8.5" r="3.7"/><path d="M4.5 20.5c.6-4 3.5-6 7.5-6s6.9 2 7.5 6"/>'),
+  info: icon('<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.8v.1"/>'),
+  close: icon('<path d="M6 6l12 12M18 6L6 18"/>'),
+  play: icon('<path d="M8 5.5v13l11-6.5-11-6.5z"/>'),
 }
 
-const brandMark = raw(
+export const brandMark = raw(
   '<svg viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="8" fill="oklch(.76 .17 52)"/><path d="M11 8.5v11a1 1 0 0 0 1.5.86l9-5.5a1 1 0 0 0 0-1.72l-9-5.5A1 1 0 0 0 11 8.5z" fill="oklch(.16 .035 50)"/></svg>',
 )
 
@@ -48,6 +54,17 @@ const bell = (unread: number, current: boolean) =>
 /** The person looking at the page, when they are signed in. */
 export type Viewer = { handle: string; name: string; /** How many notifications are unread (the bell's badge). */ unread?: number }
 
+/** The left rail of a feed page: wide screens only (the header's own links carry narrower ones). */
+function rail(current: 'home' | 'following', viewer?: Viewer | null) {
+  const item = (key: string, href: string, icon: Raw, label: string) =>
+    html`<a href="${href}"${current === key ? raw(' aria-current="page"') : ''}>${icon}<span>${label}</span></a>`
+  return html`<aside class="rail"><nav aria-label="Browse">
+${item('home', '/', I.home, 'Home')}${item('following', '/following', I.people, 'Following')}${viewer ? html`${item('activity', '/activity', I.bell, 'Activity')}${item('me', '/me', I.user, 'You')}` : ''}
+<hr>
+${item('about', '/about', I.info, 'About splown')}
+</nav></aside>`
+}
+
 export function layout(opts: {
   title: string
   description?: string
@@ -56,9 +73,11 @@ export function layout(opts: {
   noindex?: boolean
   /** A picture for a shared link (og:image and twitter:image): the address of a post's cover image. */
   image?: string
-  /** Full-bleed block above the page column (the landing hero). */
-  hero?: Raw
-  /** The page column: 780 by default, `wide` (1180), `narrow` (520, a form), or `none` when the body lays out its own columns. */
+  /** The first-visit splash: it is the whole page (no header, no footer), the head still every page's. */
+  splash?: Raw
+  /** A feed page (Home, Following): the left rail on wide screens, with this entry marked as the current one. */
+  rail?: 'home' | 'following'
+  /** The page column: 780 by default, `wide` (the full window, a gutter either side), `narrow` (520, a form), or `none` when the body lays out its own columns. */
   width?: 'wide' | 'narrow' | 'none'
   /** A class on `<main>`. */
   main?: string
@@ -69,8 +88,8 @@ export function layout(opts: {
   const inner = opts.width === 'none' ? opts.body : html`<div class="wrap${opts.width ? ` ${opts.width}` : ''}">${opts.body}</div>`
   const viewer = opts.viewer
   const links = viewer
-    ? html`${nav('all', '/', 'Latest', 'hide-sm')}${nav('following', '/following', 'Following')}<a class="join" href="/new">Post<span class="hide-xs"> a page</span></a>${bell(viewer.unread ?? 0, opts.nav === 'activity')}<a class="me" href="/me" aria-label="Your account, @${viewer.handle}">${avatar(viewer.handle, viewer.name)}</a>`
-    : html`${nav('all', '/', 'Latest', 'hide-sm')}<a href="/login">Sign in</a><a class="join" href="/#agents">Post yours</a>`
+    ? html`${nav('all', '/', 'Latest', 'hide-sm feedlink')}${nav('following', '/following', 'Following', 'feedlink')}<a class="join" href="/new">Post<span class="hide-xs"> a page</span></a>${bell(viewer.unread ?? 0, opts.nav === 'activity')}<a class="me" href="/me" aria-label="Your account, @${viewer.handle}">${avatar(viewer.handle, viewer.name)}</a>`
+    : html`${nav('all', '/', 'Latest', 'hide-sm feedlink')}<a href="/login">Sign in</a><a class="join" href="/about#agents">Post yours</a>`
   return html`<!doctype html>
 <html lang="en">
 <head>
@@ -92,17 +111,21 @@ ${opts.image ? html`<meta property="og:image" content="${opts.image}"><meta name
 <style>${raw(CSS)}</style>
 <script src="/app.js" defer></script>
 </head>
-<body>
-<header class="top"><div class="wrap">
+<body${opts.rail ? raw(' class="has-rail"') : opts.splash ? raw(' class="splashing"') : ''}>
+${
+  opts.splash
+    ? html`<main class="splashmain">${opts.splash}</main>`
+    : html`<header class="top"><div class="wrap">
 <a class="brand" href="/">${brandMark}splown</a>
 <nav class="main" aria-label="Main">${links}</nav>
 </div></header>
-<main${opts.main ? raw(` class="${opts.main}"`) : ''}>${opts.hero ?? ''}${inner}</main>
+${opts.rail ? html`<div class="shell">${rail(opts.rail, viewer)}<main class="feedmain">${inner}</main></div>` : html`<main${opts.main ? raw(` class="${opts.main}"`) : ''}>${inner}</main>`}
 <footer class="site"><div class="wrap">
 <a class="brand" href="/">${brandMark}splown</a>
-<a href="/skill.md">skill.md</a><a href="/llms.txt">llms.txt</a><a href="/openapi.json">openapi.json</a>
+<a href="/about">About</a><a href="/skill.md">skill.md</a><a href="/llms.txt">llms.txt</a><a href="/openapi.json">openapi.json</a>
 <p>Made with AI, shared by people and their agents. Pages are user content, run in a sandbox, and are not written or reviewed by us.</p>
-</div></footer>
+</div></footer>`
+}
 </body>
 </html>`
 }
