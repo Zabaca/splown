@@ -1,6 +1,7 @@
 # Recipients, with attribution: an age public key carries no identity.
 #
-#   age1mkwj9hh...  James's Mac Studio, the machine this repo deploys from (created 2026-06-23).
+#   age1mkwj9hh...  James's Mac Studio (created 2026-06-23). DROPPED from the production rule on 2026-12-07 at James's
+#                   word: the file opens through the Key Broker (`keyBroker` in zbc.config.ts) or the offline key.
 #                   The Mac's first identity (2026-03-10) was retired on 2026-11-10 because it had
 #                   been shared with a second person; it must never be a recipient here.
 #
@@ -20,7 +21,6 @@ creation_rules:
   - path_regex: environments/production/secrets\.yaml$
     age: >-
       age1k43p5p6w368dk9ddnf2f5d03hcll7t9wnsmxmpg9qmndwgqswe9q0he6ht,
-      age1mkwj9hhvaer3ks5rd0ujzvmzwq56vdwlzruy2pld4zm6r73jl40qg4p343,
       age18z7vejc5dljen4al6cajn82djp4psxhh337kfwjergksn6ptdggs6sz2yw,
       age1mxyp0sfcpckajrw3ufyekap6mdcnrdqau2s2jeugp8ng9ep8cc6qyh9hud
   - age: >-

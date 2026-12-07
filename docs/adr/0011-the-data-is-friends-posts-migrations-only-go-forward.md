@@ -9,6 +9,6 @@ The D1 database `feed-records` and the R2 bucket `feed-artifacts` hold friends' 
 
 ## Consequences
 
-- An operator deploys with `bunx @zabaca/zbc apply production feed` from James's Mac, whose age key (one of James's three; no one else's reads it) decrypts `packages/infra/environments/production/secrets.yaml` (the deploy token and `VAPID_PRIVATE_KEY`). A merge deploys nothing; there is no CI deploy. A bare `apply production` also applies `splown-email`, which only reads when nothing is missing.
+- An operator deploys with `bunx @zabaca/zbc apply production feed` from James's Mac, where James's sign-in through the Key Broker (or Home's offline key) decrypts `packages/infra/environments/production/secrets.yaml` (the deploy token and `VAPID_PRIVATE_KEY`). A merge deploys nothing; there is no CI deploy. A bare `apply production` also applies `splown-email`, which only reads when nothing is missing.
 - Between a migration and the Worker deploy, the old Worker can error for a few seconds.
 - Whether the apply that added splown.com also detached the old custom domain feed.zabaca.com was not tested; wrangler 4.112 only attaches what `routes` lists. Checking it (the account's `workers/domains?hostname=feed.zabaca.com`, then the zone's DNS record) is in `docs/follow-ups.md`.

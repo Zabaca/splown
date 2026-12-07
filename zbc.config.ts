@@ -6,4 +6,6 @@ import { defineConfig } from '@splown/infra'
 export default defineConfig({
   project: 'splown',
   environments: ['production'],
+  // The production secrets no longer name the Mac's age key (2026-12-07): zbc opens them through the Key Broker, signed in as James, or with the offline key.
+  keyBroker: { url: 'https://keys.zabaca.com' },
 })
