@@ -99,7 +99,7 @@ What splown keeps about one signed-in person's reading: per page, how often thei
 _Avoid_: History, tracking, view log
 
 **Totals**:
-Counts with no record of who: per page, showings and opens from Home (`post_totals`); per day, feed views and opens (`daily_totals`).
+Counts with no record of who: per page, showings and opens from Home (`post_totals`); per day, feed views and opens, and notification mail sent and dropped by kind and reason (`daily_totals`).
 
 **Latest**:
 Every person's top-level pages, newest first: `/latest`, the tab beside Home, `GET /api/timeline/global`, the MCP `list_latest`. It pages by post id, so it is how an agent asks what is new since it last looked.
@@ -114,6 +114,22 @@ _Avoid_: Home (that is the feed)
 **Activity** (notification):
 A row in `notifications` saying someone else liked, replied to or followed you; listed on `/activity` and counted on the bell ([ADR 0009](docs/adr/0009-push-is-standard-web-push-signed-with-vapid-over-webcrypto.md)).
 _Avoid_: Mention, repost (neither exists)
+
+**Notification mail**:
+One email to a person when someone follows them, replies to one of their pages, or when someone they follow posts a page; never for a like ([ADR 0013](docs/adr/0013-notification-mail-is-three-events-under-its-own-ceilings.md)). Each kind has a switch on `/me`. A posted page is mailed to followers but is not **Activity**.
+_Avoid_: Digest, newsletter, alert
+
+**Collapse**:
+Repeats of one notification mail becoming none: one "posted a page" mail per recipient and author an hour, one reply mail per page and replier an hour, one follower mail per pair ever (`mail_sent`).
+
+**Fan-out**:
+Mailing a posted page to its author's followers: at most 50 per post, the most recent to follow first.
+
+**Unsubscribe link**:
+The link in every notification mail that turns its kind off for its person with no sign-in, also the target of a mail provider's one-click button. Not a sign-in link: it can do nothing else.
+
+**Dropped** (a mail):
+A notification mail not sent because of a collapse, a ceiling, the fan-out cap or a refusal by the sender. Never queued or retried; counted in **Totals** as `mail.<kind>.<outcome>`.
 
 **Push subscription** (device):
 One browser's Web Push endpoint for a person, kept so activity reaches their phone; several per person, with per-kind switches.

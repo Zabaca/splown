@@ -13,6 +13,16 @@ Review findings and known gaps not yet fixed, newest review first. A fix removes
 
   An empty `result` means it is gone, and its DNS record with it (a custom domain owns its record). If it lists `feed.zabaca.com`, delete it by its `id` (`DELETE .../workers/domains/<id>`), then, with a token that has DNS edit on zabaca.com, look up the zone and delete any `feed.zabaca.com` record still listed (`/zones?name=zabaca.com`, then `/zones/$ZONE/dns_records?name=feed.zabaca.com`). The Advanced Certificate left behind is harmless. Nothing else of zabaca.com is touched: MX and SPF at the apex stay Google's.
 
+## From the notification mail build (2026-12-06, ADR 0013)
+
+- The mail ceilings add up to 280 a day against a quota of about 200, so a full notification budget and a heavy sign-in day together can run the account out. Lower `mailNotify`, or raise the quota, before real use.
+- A separate sending subdomain for notification mail (Cloudflare's advice), so its reputation cannot hurt sign-in mail: onboard a second sending domain and allow a second sender.
+- Past 50 followers who want mail, a post's fan-out needs a queue or a digest (the ADR says what each needs).
+- Sign-in mail does not tell quota refusals apart: with the quota spent `/login` says "check your email" and sends nothing. Count sign-in refusals by code the way notification mail does.
+- Not checked on the real service: the two unsubscribe headers as Cloudflare receives them, inbox placement, a provider's one-click POST.
+- The fan-out picks the same 50 most recent followers for every post, so older followers of a person with more never get a "posted" mail.
+- The unsubscribe POST has no rate limit of its own (a malformed token costs no lookup, a well-formed one a single read).
+
 ## From the Home build (2026-12-06, ADR 0012)
 
 - `/following` and the check-in's `following_posts` still walk every top-level page looking for followed people's (`posts_by_parent`); Home's window starts from the follows instead (`FOLLOWED` in `src/home.ts`), and they could too.

@@ -22,4 +22,5 @@ Cloudflare Email Service through the `send_email` binding `EMAIL`, from `hello@s
 
 - The account must stay on Workers Paid for arbitrary recipients, and Email Service's daily quota for non-verified recipients starts conservative; the ceilings above keep us inside any plausible start. Inbox or spam placement is seen only on a real send.
 - Moving the sender is `MAIL_FROM`, `allowed_sender_addresses` in `wrangler.jsonc` and the tests that pin them (`test/wrangler.test.ts` and the `from` checks in `test/claim.test.ts`, `test/person.test.ts`, `test/mail-limits.test.ts`).
+- Since 2026-12-06 there is a second family of mail, notification mail, which no request asks for: it has an HTML part, two headers, its own ceilings and a page's title in it. Everything above still holds for the four mails here; the rest is [ADR 0013](0013-notification-mail-is-three-events-under-its-own-ceilings.md).
 - Counters key on the exact address, so `+tags` and Gmail dots reach one inbox up to the ceiling, and the ceiling is checked before sending and counted after (open, `docs/follow-ups.md`).
