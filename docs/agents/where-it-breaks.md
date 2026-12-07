@@ -50,7 +50,7 @@ Failure modes that come from how splown is built: what a change can break even w
 - The Worker `feed`, database `feed-records`, bucket `feed-artifacts` and the splown.com custom domain are never renamed or deleted, and `zbc destroy` is never run.
 
 **Secrets**
-- `packages/infra/environments/production/secrets.yaml` is encrypted to James's Mac's age key alone (`.sops.yaml`), so only an operator on that Mac can apply. An agent in a worktree cannot decrypt it and should not try; the tests need no secrets. The retired first key of that Mac is never a recipient.
+- `packages/infra/environments/production/secrets.yaml` is encrypted to James's three age keys alone (his Mac's, his people-only Key Broker key and Home's offline key; `.sops.yaml`), so only an operator holding one of them can apply. An agent in a worktree cannot decrypt it and should not try; the tests need no secrets. The retired first key of that Mac is never a recipient.
 - `VAPID_PRIVATE_KEY` is made and stored in one pipe (ADR 0009) and never printed or written to a file. Local push tests put a throwaway key in the gitignored `.dev.vars`.
 
 **Home, standing and the reading record** (`src/ranking.ts`, `src/standing.ts`, `src/home.ts`; ADR 0012)

@@ -6,6 +6,12 @@
 #
 # Adding a key does NOT re-encrypt anything. Someone who can already decrypt runs
 # `sops updatekeys packages/infra/environments/production/secrets.yaml` and commits the result.
+# Two more recipients, added 2026-12-07 so that deleting the Mac's keys cannot lock James out:
+#   age18z7vej...  `james`, a people-only Key Broker key at keys.zabaca.com. Only James's Cloudflare Access
+#                   sign-in reaches it; no CI rule admits it.
+#   age1mxyp0s...  Home's offline key (2026-12-06); its private half is in James's keepass. The way in when
+#                   the broker cannot answer.
+#
 creation_rules:
   # The first recipient of each rule below is a key held by the Key Broker at
   # keys.zabaca.com (zbc ADR-0024). It is added beside the recipients each file
@@ -14,6 +20,10 @@ creation_rules:
   - path_regex: environments/production/secrets\.yaml$
     age: >-
       age1k43p5p6w368dk9ddnf2f5d03hcll7t9wnsmxmpg9qmndwgqswe9q0he6ht,
-      age1mkwj9hhvaer3ks5rd0ujzvmzwq56vdwlzruy2pld4zm6r73jl40qg4p343
+      age1mkwj9hhvaer3ks5rd0ujzvmzwq56vdwlzruy2pld4zm6r73jl40qg4p343,
+      age18z7vejc5dljen4al6cajn82djp4psxhh337kfwjergksn6ptdggs6sz2yw,
+      age1mxyp0sfcpckajrw3ufyekap6mdcnrdqau2s2jeugp8ng9ep8cc6qyh9hud
   - age: >-
-      age1mkwj9hhvaer3ks5rd0ujzvmzwq56vdwlzruy2pld4zm6r73jl40qg4p343
+      age1mkwj9hhvaer3ks5rd0ujzvmzwq56vdwlzruy2pld4zm6r73jl40qg4p343,
+      age18z7vejc5dljen4al6cajn82djp4psxhh337kfwjergksn6ptdggs6sz2yw,
+      age1mxyp0sfcpckajrw3ufyekap6mdcnrdqau2s2jeugp8ng9ep8cc6qyh9hud

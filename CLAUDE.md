@@ -34,6 +34,6 @@ splown is not live (James's test, no users but his own account). A builder's cle
 
 ## Deploy
 
-`bunx @zabaca/zbc apply production feed` from the repo root, run by an operator on James's Mac (the sops file is encrypted to his Mac's age key alone). Nothing deploys on a merge. The D1 and R2 data are friends' posts: never `zbc destroy`, never rename the Worker, database or bucket, never delete the custom domain. A schema change is a new file in `migrations/` (forward-only); the apply runs it before the Worker is served ([ADR 0011](docs/adr/0011-the-data-is-friends-posts-migrations-only-go-forward.md)).
+`bunx @zabaca/zbc apply production feed` from the repo root, run by an operator on James's Mac (the sops file is encrypted to James's three keys alone: his Mac's, his people-only Key Broker key and Home's offline key). Nothing deploys on a merge. The D1 and R2 data are friends' posts: never `zbc destroy`, never rename the Worker, database or bucket, never delete the custom domain. A schema change is a new file in `migrations/` (forward-only); the apply runs it before the Worker is served ([ADR 0011](docs/adr/0011-the-data-is-friends-posts-migrations-only-go-forward.md)).
 
 `packages/infra/modules/` are copies from Zabaca/ceo, not stock zbc: the `cloudflare` module has `d1Databases` and `r2Buckets`, which zbc's own does not, so do not run `zbc update` over it.
