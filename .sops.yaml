@@ -7,5 +7,13 @@
 # Adding a key does NOT re-encrypt anything. Someone who can already decrypt runs
 # `sops updatekeys packages/infra/environments/production/secrets.yaml` and commits the result.
 creation_rules:
+  # The first recipient of each rule below is a key held by the Key Broker at
+  # keys.zabaca.com (zbc ADR-0024). It is added beside the recipients each file
+  # already had; none is removed. Nothing uses it until the project sets
+  # `keyBroker: { url }` in zbc.config.ts.
+  - path_regex: environments/production/secrets\.yaml$
+    age: >-
+      age1k43p5p6w368dk9ddnf2f5d03hcll7t9wnsmxmpg9qmndwgqswe9q0he6ht,
+      age1mkwj9hhvaer3ks5rd0ujzvmzwq56vdwlzruy2pld4zm6r73jl40qg4p343
   - age: >-
       age1mkwj9hhvaer3ks5rd0ujzvmzwq56vdwlzruy2pld4zm6r73jl40qg4p343
