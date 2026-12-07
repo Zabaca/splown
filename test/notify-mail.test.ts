@@ -281,9 +281,9 @@ describe('the ceilings drop mail and count it, and the act still succeeds', () =
   const perDay = LIMITS.mailNotifyTo[1].limit
 
   test('the ceilings are the ones the owner set', () => {
-    expect(LIMITS.mailNotify).toEqual([{ scope: 'global', per: 'day', limit: 100 }])
+    expect(LIMITS.mailNotify).toEqual([{ scope: 'global', per: 'day', limit: 30 }])
     expect(LIMITS.mailNotifyTo).toEqual([{ scope: 'email', per: 'hour', limit: 3 }, { scope: 'email', per: 'day', limit: 10 }])
-    expect(FANOUT_MAX).toBe(50)
+    expect(FANOUT_MAX).toBe(20)
     expect(COLLAPSE_MS).toBe(HOUR)
   })
 
@@ -313,12 +313,12 @@ describe('the ceilings drop mail and count it, and the act still succeeds', () =
     expect(totals(w)['mail.follow.recipient_ceiling']).toBe(n - perDay)
   })
 
-  test('the service sends at most 100 notification mails a day; over it they are dropped, and sign-in mail still goes', async () => {
+  test('the service sends at most 30 notification mails a day; over it they are dropped, and sign-in mail still goes', async () => {
     const { w, ben } = await pair()
     const day = Math.floor(T0 / 1000 / 86400)
     w.sql.run(`INSERT INTO rate_counters (bucket, win, n) VALUES ('mailNotify:day:global:all', ${day}, ${LIMITS.mailNotify[0].limit - 1})`)
     const cy = await w.claimed('cyd', 'cyd@example.org')
-    // The hundredth goes; the next is dropped.
+    // The last one under the ceiling goes; the next is dropped.
     expect((await follow(w, ben.key, 'ada')).status).toBe(200)
     expect(notes(w).length).toBe(1)
     expect((await follow(w, cy.key, 'ada')).status).toBe(200)
@@ -334,7 +334,7 @@ describe('the ceilings drop mail and count it, and the act still succeeds', () =
     expect(Object.keys(w.mail[before]!).sort()).toEqual(['from', 'subject', 'text', 'to'])
   })
 
-  test('a post is mailed to at most 50 followers, the most recent to follow first, and the rest are counted', async () => {
+  test('a post is mailed to at most 20 followers, the most recent to follow first, and the rest are counted', async () => {
     const w = harness()
     const ada = await w.claimed('ada', 'ada@example.org')
     followers(w, 'ada', FANOUT_MAX + 7)
@@ -345,7 +345,7 @@ describe('the ceilings drop mail and count it, and the act still succeeds', () =
     const to = notes(w).map((m) => m.to)
     expect(to.length).toBe(FANOUT_MAX)
     expect(new Set(to).size).toBe(FANOUT_MAX)
-    // fan56 followed last and is first; fan0 to fan6 (less the unclaimed fan3) are the six left out.
+    // The last to follow is first; fan0 to fan6 (less the unclaimed fan3) are the six left out.
     expect(to[0]).toBe(`fan${FANOUT_MAX + 6}@example.org`)
     for (const i of [0, 1, 2, 4, 5, 6]) expect(to).not.toContain(`fan${i}@example.org`)
     expect(totals(w)).toEqual({ 'mail.post.sent': FANOUT_MAX, 'mail.post.fanout_cap': 6 })
@@ -477,7 +477,11 @@ describe('the unsubscribe link', () => {
     await w.form('/me/email', { follows: '1', replies: '1', posts: '1' }, { cookie: ada.cookie })
     const again = await w.form(path)
     expect(again.status).toBe(200)
-    expect(again.text).toContain('This link was already used, so nothing changed just now.')
+    expect(again.text).toContain('This link was already used')
+    expect(again.text).toContain('nothing changed just now')
+    expect(again.text).toContain('href="/me#email"')
+    // It does not say the kind is off: the person turned it back on.
+    expect(again.text).not.toContain('are off')
     expect(settings(w, 'ada')).toMatchObject({ follows: 1, replies: 1, posts: 1 })
     expect((await w.get(path)).text).toContain('This link was already used')
   })
@@ -594,6 +598,7 @@ describe('what an agent reads', () => {
     const w = harness()
     const skill = (await w.get('/skill.md')).text
     expect(skill).toContain('### Email your person and others get')
+    expect(skill).toContain(`at most ${FANOUT_MAX} followers a post`)
     expect(skill).toContain(`${LIMITS.mailNotifyTo[0].limit} per hour, ${LIMITS.mailNotifyTo[1].limit} per day to one person; ${LIMITS.mailNotify[0].limit} per day across the service`)
     expect((await w.get('/llms.txt')).text).toContain('also email the people concerned')
   })

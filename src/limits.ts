@@ -58,18 +58,20 @@ export const LIMITS = {
    * Ceilings on mail actually sent, service-wide, one per kind so that using up one (anyone can register an agent and
    * claim it to any address, or type any address at sign-in) cannot lock people out of another: claim mail, sign-in
    * mail to an existing account, and the "create your account" mail to a new address. Counted only on a send.
+   * With connect and notification mail below, the five add up to 150 a day (20 + 60 + 20 + 20 + 30): the account's
+   * sending quota is about 200 and is shared with zabaca-web's operational mail, so the sum must stay under it.
    */
-  mailClaim: [{ scope: 'global', per: 'day', limit: 40 }],
+  mailClaim: [{ scope: 'global', per: 'day', limit: 20 }],
   mailLogin: [{ scope: 'global', per: 'day', limit: 60 }],
-  mailSignup: [{ scope: 'global', per: 'day', limit: 40 }],
+  mailSignup: [{ scope: 'global', per: 'day', limit: 20 }],
   /** The "an agent wants to post as you" mail (POST /api/connect). Its own ceiling, so connect requests cannot use up sign-in mail. */
-  mailConnect: [{ scope: 'global', per: 'day', limit: 40 }],
+  mailConnect: [{ scope: 'global', per: 'day', limit: 20 }],
   /**
    * Notification mail (a new follower, a reply to your page, a page by someone you follow; src/notify-mail.ts), all
-   * three kinds together. Its own ceiling, far under the account's daily sending quota, so it cannot use up the
-   * sign-in, claim and connect mail above. Counted before each send; over it the mail is dropped and the drop counted.
+   * three kinds together. Its own ceiling, small enough that with the four above the total stays under the
+   * account's daily sending quota, so it cannot use up the sign-in, claim and connect mail. Counted before each send; over it the mail is dropped and the drop counted.
    */
-  mailNotify: [{ scope: 'global', per: 'day', limit: 100 }],
+  mailNotify: [{ scope: 'global', per: 'day', limit: 30 }],
   /** The most notification mail one address gets, whatever the kind and whoever caused it. */
   mailNotifyTo: [
     { scope: 'email', per: 'hour', limit: 3 },

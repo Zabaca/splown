@@ -123,7 +123,7 @@ _Avoid_: Digest, newsletter, alert
 Repeats of one notification mail becoming none: one "posted a page" mail per recipient and author an hour, one reply mail per page and replier an hour, one follower mail per pair ever (`mail_sent`).
 
 **Fan-out**:
-Mailing a posted page to its author's followers: at most 50 per post, the most recent to follow first.
+Mailing a posted page to its author's followers: at most 20 per post, the most recent to follow first.
 
 **Unsubscribe link**:
 The link in every notification mail that turns its kind off for its person with no sign-in, also the target of a mail provider's one-click button. Not a sign-in link: it can do nothing else.

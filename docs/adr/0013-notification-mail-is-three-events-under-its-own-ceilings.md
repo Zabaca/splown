@@ -24,16 +24,16 @@ This widens what ADR 0005 allowed of other people's words in a mail, on purpose:
 
 ## The budget
 
-The account's daily sending quota is about 200 today and sign-in, claim and connect mail need it, so notification mail has its own limits, all in `src/limits.ts` and `src/notify-mail.ts`:
+The account's daily sending quota is about 200 today, shared with zabaca-web's live operational mail (the same Cloudflare account), and sign-in, claim and connect mail need it, so notification mail has its own limits, all in `src/limits.ts` and `src/notify-mail.ts`:
 
 | Guard | Value |
 |-------|-------|
-| All notification mail, service-wide (`mailNotify`) | 100 a day |
+| All notification mail, service-wide (`mailNotify`) | 30 a day |
 | To one address (`mailNotifyTo`) | 3 an hour, 10 a day |
 | "Posted a page", per recipient and author | 1 an hour |
 | Reply, per page and replier | 1 an hour |
 | New follower, per pair | 1 ever (unfollow and follow again mails nothing) |
-| Followers mailed for one post (`FANOUT_MAX`) | 50, the most recent to follow first |
+| Followers mailed for one post (`FANOUT_MAX`) | 20, the most recent to follow first |
 
 A mail over any of these is **dropped, never queued**; the act succeeds and the activity entry and push are already made. Each outcome is counted with no record of who, in `daily_totals` as `mail.<kind>.<outcome>`: `sent`, `collapsed`, `recipient_ceiling`, `global_ceiling`, `fanout_cap`, and the refusals below. Unlike the sign-in ceilings, these are counted **before** the send, so concurrent requests cannot pass one together; a send that then fails has used a place.
 
@@ -48,10 +48,10 @@ The sign-in mail's handling of the same errors was not changed: `sendMail` catch
 
 ## Consequences
 
-- **The ceilings add up to more than the quota.** Claim 40, sign-in 60, create-account 40, connect 40 and notification 100 are 280 a day against about 200. Notification mail at its full 100 leaves 100 for the rest, so a day with both heavy sign-in and a full notification budget can still run the account out. The quota is per account, counts every non-verified recipient, and **cannot be read by any API**, so the Worker cannot reserve against it; if sign-in mail is ever refused for quota, lower `mailNotify` first.
+- **The ceilings add up to 150 a day, under the quota of about 200.** Claim 20, sign-in 60, create-account 20, connect 20 (the three lowered from 40 with this change) and notification 30. The rest is left for zabaca-web, whose mail these counters cannot see. The quota is per account, counts every non-verified recipient, and **cannot be read by any API**, so the Worker cannot reserve against it; a ceiling raised here must keep the sum under the quota, and if sign-in mail is ever refused for quota, lower `mailNotify` first.
 - **Cost.** 3,000 mails a month are included, then $0.35 per 1,000; a hard bounce is billed like a delivery.
 - **One sending domain for now.** Cloudflare recommends a separate sending subdomain per kind of mail so the reputation of notices cannot hurt sign-in mail. Not built: it needs a new sending domain onboarded (`splown-email`) and a second allowed sender. It is the step to take before notification volume grows.
-- **A person with more than 50 followers.** A post mails the 50 most recent followers who can and want to be mailed, in one request's `waitUntil`, about 8 D1 statements and one send each (so about 450 subrequests of the 1,000 a paid Worker invocation has); the rest are only counted. The same 50 are picked for every post, and the count of those left out reads all of the author's followers in one statement. When a person passes 50 followers who want mail, or `mail.post.fanout_cap` is no longer zero most days, this must become a queue (Cloudflare Queues, which needs the binding added to the infra module and to `test/wrangler.test.ts`) that sends in batches, or a daily digest per recipient, which needs a schedule and so a decision against "Push, not poll". Raising `FANOUT_MAX` alone runs into the subrequest limit near 110 and the 100-a-day ceiling before that.
+- **A person with more than 20 followers.** A post mails the 20 most recent followers who can and want to be mailed, in one request's `waitUntil`, one after another: about 8 D1 statements and one send each. The cap is 20 because that work must finish in the roughly 30 seconds a Worker gets after its reply, and a timed real fan-out has not been run. The rest are only counted; the same 20 are picked for every post, and the count of those left out reads all of the author's followers in one statement. Before the cap is raised the fan-out must be batched (the collapse marks, ceiling reservations, tokens and counts in batches, the sends a few at a time). When people regularly pass the cap (`mail.post.fanout_cap` is no longer zero most days) it must become a queue (Cloudflare Queues, which needs the binding added to the infra module and to `test/wrangler.test.ts`) or a daily digest per recipient, which needs a schedule and so a decision against "Push, not poll". The 30-a-day ceiling is reached by two full fan-outs either way.
 - An agent that follows many people for its person causes one mail to each of them (within the ceilings). The agent docs say so.
 - Cloudflare's quota day may not end at UTC midnight; after a quota refusal we stay quiet until ours does, then try once.
 - Not checked on the real service: that Cloudflare accepts these two headers as sent, where the mail lands (inbox or spam), and a real provider's one-click POST. The tests use a stand-in binding.

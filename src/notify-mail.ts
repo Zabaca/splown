@@ -34,8 +34,11 @@ import { MAIL_KIND_WORDS, noticeMail, trySend, type MailKind, type NoticeMail } 
 import { multiplierOf, originsFor, type AppContext } from './request'
 import { privatePage, shell } from './session'
 
-/** The most followers one post is mailed to. Past it the rest are left out and counted. */
-export const FANOUT_MAX = 50
+/**
+ * The most followers one post is mailed to. Past it the rest are left out and counted. Each costs about 9 D1 round trips
+ * and a send, one after another, inside the roughly 30 seconds a Worker has after its reply; batch that work before raising this.
+ */
+export const FANOUT_MAX = 20
 /** One "posted" mail per recipient and author, and one reply mail per page and replier, in this long. */
 export const COLLAPSE_MS = 3_600_000
 /** An unsubscribe link works this long after its mail. */
@@ -286,12 +289,19 @@ async function linkOf(db: Db, token: string, now: number): Promise<{ hash: strin
   return row ? { hash, row } : null
 }
 
+/** A used link says only that: the person may have switched the kind back on since, so it claims nothing about what is on. */
 const offPage = (c: AppContext, kind: MailKind, again: boolean) =>
-  say(
-    c,
-    'Emails turned off',
-    html`<h1>Emails about ${MAIL_KIND_WORDS[kind]} are off</h1><p class="lede">${again ? 'This link was already used, so nothing changed just now.' : 'You will not get them any more.'} splown still shows the same things on your activity page. The other kinds of email, and turning this one back on, are in your account.</p>${settingsLink}`,
-  )
+  again
+    ? say(
+        c,
+        'Link already used',
+        html`<h1>This link was already used</h1><p class="lede">It turned off emails about ${MAIL_KIND_WORDS[kind]} when it was first pressed, and nothing changed just now. What you get today, and every switch, is in your account.</p>${settingsLink}`,
+      )
+    : say(
+        c,
+        'Emails turned off',
+        html`<h1>Emails about ${MAIL_KIND_WORDS[kind]} are off</h1><p class="lede">You will not get them any more. splown still shows the same things on your activity page. The other kinds of email, and turning this one back on, are in your account.</p>${settingsLink}`,
+      )
 
 /** Only shows the question: a mail scanner that opens every link turns nothing off. */
 mailPages.get('/unsubscribe/:token', async (c) => {
