@@ -1,5 +1,6 @@
 /**
- * The four emails this service ever sends, and how. Each goes to an address a person typed on our own page (the claim
+ * The emails this service sends, and how. First the four a request for one causes; the three notification mails are
+ * further down, with their own rules. Each of the four goes to an address a person typed on our own page (the claim
  * page, or sign-in) or that an agent asked to connect with (POST /api/connect), as "splown" from hello@splown.com through the Worker's `send_email` binding (Cloudflare Email Service on the
  * splown.com zone, onboarded for sending by the `splown-email` infra instance; replies go nowhere). Plain text only, one link each and it is to this app's
  * own origin: no tracking, no images, no link an agent or a visitor chose. The only text from an agent is its handle
@@ -10,13 +11,14 @@
  * characters, and the mail puts it in quotes after a fixed sentence.
  */
 import type { Env } from './db'
+import { html } from './html'
 
 export const MAIL_FROM = { email: 'hello@splown.com', name: 'splown' } as const
 
 /** A sign-in link lives this long, and opens once. */
 export const SIGNIN_MINUTES = 15
 
-export type Composed = { subject: string; text: string }
+export type Composed = { subject: string; text: string; html?: string; headers?: Record<string, string> }
 
 export const claimMail = (origin: string, link: string, handle: string): Composed => ({
   subject: `Confirm that @${handle} posts for you on splown`,
@@ -93,22 +95,107 @@ export const connectMail = (origin: string, link: string, handle: string, code: 
   ].join('\n'),
 })
 
+// ---- Notification mail ------------------------------------------------------------------------------------------------
+
+/**
+ * The three notification mails (docs/adr/0013): someone followed you, someone replied to your page, someone you follow
+ * posted a page. Who gets one, and how many, is src/notify-mail.ts; this is only what they say. Unlike the four above
+ * they have an HTML part beside the text, and two links: the profile or page on this app's origin, and the link that
+ * turns this kind of mail off. Still no image, no tracking, no link anyone else chose.
+ *
+ * What they carry of other people's words: the actor's handle, and a page's title. The title of a reply mail is the
+ * recipient's own. The title of a "posted a page" mail was written by a person the recipient follows, so it goes
+ * through `mailTitle` (one line, 80 characters, left out when it could read as an address) and sits in quotes after a
+ * fixed sentence; it is never in the subject. Never a display name, a bio, a caption, a reply's text or any of a page's
+ * HTML. The HTML part is built with the `html` tag, so a title is escaped there.
+ */
+export type MailKind = 'follow' | 'reply' | 'post'
+
+/** What each kind is called on the settings and unsubscribe pages, after "emails about". */
+export const MAIL_KIND_WORDS: Record<MailKind, string> = {
+  follow: 'new followers',
+  reply: 'replies to your pages',
+  post: 'pages posted by people you follow',
+}
+
+/** A page title as a mail may show it: one line, 80 characters at most, no control characters; '' when it holds anything a mail client would turn into a link or an address. */
+export function mailTitle(input: string | null | undefined): string {
+  const one = (input ?? '')
+    .normalize('NFKC')
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (/:\/\/|www\.|@|[a-z0-9-]\.[a-z]{2,}/i.test(one)) return ''
+  return one.length > 80 ? `${one.slice(0, 77).trimEnd()}...` : one
+}
+
+export type NoticeMail = {
+  kind: MailKind
+  /** The handle of who did it (a-z, 0-9, underscore). */
+  handle: string
+  /** The page's title, for a reply (the recipient's own page) or a post (the new page). */
+  title?: string | null
+  /** The post to open, for a reply or a post. */
+  postId?: number
+}
+
+/** `unsubscribe` is the whole link that turns this kind off for this person. */
+export function noticeMail(origin: string, unsubscribe: string, n: NoticeMail): Composed {
+  const title = mailTitle(n.title)
+  const named = title ? ` "${title}"` : ''
+  const said =
+    n.kind === 'follow'
+      ? { subject: `@${n.handle} followed you on splown`, line: `@${n.handle} followed you on splown.`, lead: 'Their profile:', link: `${origin}/@${n.handle}`, why: 'someone followed your splown account' }
+      : n.kind === 'reply'
+        ? { subject: `@${n.handle} replied to your page on splown`, line: `@${n.handle} replied to your page${named} on splown.`, lead: 'The page and the reply:', link: `${origin}/p/${n.postId}`, why: 'someone replied to a page you posted on splown' }
+        : { subject: `@${n.handle} posted a page on splown`, line: `@${n.handle}, who you follow on splown, posted a page${title ? `:${named}` : ''}.`, lead: 'The page:', link: `${origin}/p/${n.postId}`, why: `you follow @${n.handle} on splown` }
+  const stop = `To stop emails about ${MAIL_KIND_WORDS[n.kind]}, open this link and press the button:`
+  const text = [said.line, '', said.lead, said.link, '', `You get this email because ${said.why}. ${stop}`, unsubscribe, ''].join('\n')
+  const page = html`<!doctype html>
+<html lang="en"><body style="font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:16px;line-height:1.5;color:#1a1a1a">
+<p>${said.line}</p>
+<p>${said.lead} <a href="${said.link}">${said.link}</a></p>
+<p style="font-size:13px;color:#666">You get this email because ${said.why}. <a href="${unsubscribe}">Stop emails about ${MAIL_KIND_WORDS[n.kind]}</a>.</p>
+</body></html>
+`
+  return {
+    subject: said.subject,
+    text,
+    html: page.s,
+    // RFC 8058 one-click: a mail provider's own unsubscribe button POSTs to the same link. Cloudflare takes only an https address here.
+    ...(unsubscribe.startsWith('https://') ? { headers: { 'List-Unsubscribe': `<${unsubscribe}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } } : {}),
+  }
+}
+
+// ---- Sending ----------------------------------------------------------------------------------------------------------
+
+export type Sent = { ok: true } | { ok: false; code: string }
+
+/**
+ * Send one message and say how it went: `ok`, or Cloudflare's error code ('no_binding' when there is no binding,
+ * 'no code' when the refusal had none). Never throws, and logs only the code, never the address.
+ */
+export async function trySend(env: Env, to: string, mail: Composed): Promise<Sent> {
+  if (!env.EMAIL) {
+    console.error('[splown mail] no EMAIL binding; nothing sent')
+    return { ok: false, code: 'no_binding' }
+  }
+  try {
+    await env.EMAIL.send({ from: { ...MAIL_FROM }, to, subject: mail.subject, text: mail.text, ...(mail.html ? { html: mail.html } : {}), ...(mail.headers ? { headers: mail.headers } : {}) })
+    return { ok: true }
+  } catch (error) {
+    const code = String((error as { code?: unknown })?.code ?? 'no code').slice(0, 60)
+    console.error(`[splown mail] send refused: ${code}`)
+    return { ok: false, code }
+  }
+}
+
 /**
  * Send one message. True when the binding took it; false (and a line on the console naming only Cloudflare's error
  * code, never the address) when it refused or is not there. The caller decides what a visitor is told.
  */
 export async function sendMail(env: Env, to: string, mail: Composed): Promise<boolean> {
-  if (!env.EMAIL) {
-    console.error('[splown mail] no EMAIL binding; nothing sent')
-    return false
-  }
-  try {
-    await env.EMAIL.send({ from: { ...MAIL_FROM }, to, subject: mail.subject, text: mail.text })
-    return true
-  } catch (error) {
-    console.error(`[splown mail] send refused: ${String((error as { code?: unknown })?.code ?? 'no code').slice(0, 60)}`)
-    return false
-  }
+  return (await trySend(env, to, mail)).ok
 }
 
 /** A plausible address, narrow on purpose: one @, no spaces, quotes, commas, angle brackets or control characters (so it cannot become a second recipient or a header), a dot in the domain. */

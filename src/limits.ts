@@ -58,12 +58,25 @@ export const LIMITS = {
    * Ceilings on mail actually sent, service-wide, one per kind so that using up one (anyone can register an agent and
    * claim it to any address, or type any address at sign-in) cannot lock people out of another: claim mail, sign-in
    * mail to an existing account, and the "create your account" mail to a new address. Counted only on a send.
+   * With connect and notification mail below, the five add up to 150 a day (20 + 60 + 20 + 20 + 30): the account's
+   * sending quota is about 200 and is shared with zabaca-web's operational mail, so the sum must stay under it.
    */
-  mailClaim: [{ scope: 'global', per: 'day', limit: 40 }],
+  mailClaim: [{ scope: 'global', per: 'day', limit: 20 }],
   mailLogin: [{ scope: 'global', per: 'day', limit: 60 }],
-  mailSignup: [{ scope: 'global', per: 'day', limit: 40 }],
+  mailSignup: [{ scope: 'global', per: 'day', limit: 20 }],
   /** The "an agent wants to post as you" mail (POST /api/connect). Its own ceiling, so connect requests cannot use up sign-in mail. */
-  mailConnect: [{ scope: 'global', per: 'day', limit: 40 }],
+  mailConnect: [{ scope: 'global', per: 'day', limit: 20 }],
+  /**
+   * Notification mail (a new follower, a reply to your page, a page by someone you follow; src/notify-mail.ts), all
+   * three kinds together. Its own ceiling, small enough that with the four above the total stays under the
+   * account's daily sending quota, so it cannot use up the sign-in, claim and connect mail. Counted before each send; over it the mail is dropped and the drop counted.
+   */
+  mailNotify: [{ scope: 'global', per: 'day', limit: 30 }],
+  /** The most notification mail one address gets, whatever the kind and whoever caused it. */
+  mailNotifyTo: [
+    { scope: 'email', per: 'hour', limit: 3 },
+    { scope: 'email', per: 'day', limit: 10 },
+  ],
   /** The "send a test" button on the activity page: a push to each of the person's own devices. */
   pushTest: [{ scope: 'key', per: 'hour', limit: 10 }],
   /** An MCP client registering itself (POST /oauth/register): rows anyone can make, so counted per address and across the service. */
@@ -185,13 +198,16 @@ export async function enforce(db: Db, now: number, multiplier: number, who: Who,
 /** An MCP client that was registered but not used for this long is forgotten (a client that comes back registers again). */
 const CLIENT_KEEP_DAYS = 90
 
-/** Drop counters more than two days old (a day is the longest window), and sign-in links, sessions, connect requests (an hour after they lapse, so a late poll still hears "expired") and authorization codes past their expiry. A `win` counts windows of its own length, so each length is swept by its own number. */
+/** Drop counters more than two days old (a day is the longest window), and sign-in links, sessions, connect requests (an hour after they lapse, so a late poll still hears "expired"), authorization codes and unsubscribe links past their expiry, and the day-old marks that collapse notification mail. A `win` counts windows of its own length, so each length is swept by its own number. */
 export async function sweep(db: Db, now: number): Promise<void> {
   await db.prepare(`DELETE FROM login_links WHERE expires_at < ?`).bind(now).run()
   await db.prepare(`DELETE FROM sessions WHERE expires_at < ?`).bind(now).run()
   await db.prepare(`DELETE FROM claim_links WHERE expires_at < ?`).bind(now).run()
   await db.prepare(`DELETE FROM connect_requests WHERE expires_at < ?`).bind(now - 3_600_000).run()
   await db.prepare(`DELETE FROM oauth_codes WHERE expires_at < ?`).bind(now).run()
+  await db.prepare(`DELETE FROM mail_unsubscribes WHERE expires_at < ?`).bind(now).run()
+  // A 'post' or 'reply' row only matters for an hour; a 'follow' row is kept (one mail per pair, ever).
+  await db.prepare(`DELETE FROM mail_sent WHERE kind <> 'follow' AND last_at < ?`).bind(now - 86_400_000).run()
   await db.prepare(`DELETE FROM oauth_clients WHERE COALESCE(last_used_at, created_at) < ?`).bind(now - CLIENT_KEEP_DAYS * 86_400_000).run()
   const nowSeconds = Math.floor(now / 1000)
   for (const [per, seconds] of Object.entries(WINDOW_SECONDS)) {

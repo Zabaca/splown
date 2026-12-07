@@ -2,7 +2,7 @@
  * Activity: what other people did to a person's posts and account. A like, a reply or a follow by someone else is one
  * row in `notifications` (migration 0008) for the person it happened to; a person's own acts are never recorded. The
  * in-app activity page (src/activity.ts), the API (`GET /api/notifications`), the MCP tool and the web push (src/push.ts)
- * all read or follow from these rows, so what a person is told is the same wherever they look.
+ * and the notification mail (src/notify-mail.ts) all read or follow from these rows, so what a person is told is the same wherever they look.
  *
  * Recording is done after the reply to the act has been sent (`announce`, through `later` in src/session.ts), so a like or a
  * reply is as fast as it was. The unique indexes make a repeat a no-op: unliking and liking again, or following again,
@@ -13,6 +13,7 @@ import type { Origins } from './origins'
 import { announcePush } from './push'
 import type { AppContext } from './request'
 import { later } from './session'
+import { mailFollowers, mailNotice } from './notify-mail'
 import { labelOf, verb, type NoticeKind } from './words'
 
 export type { NoticeKind }
@@ -64,14 +65,26 @@ export async function record(db: Db, act: Act, now: number): Promise<Made | null
   return row ? { id, recipientId: row.recipient_id, kind: act.kind } : null
 }
 
+/** A page was posted. It is not activity (no row, no push): its followers are told by mail alone (src/notify-mail.ts). */
+export type Posted = { kind: 'post'; postId: number }
+
 /**
- * Record an act and push it, after the reply has been sent. Called by every route that likes, replies or follows (the
- * API, the web forms, and so the MCP tools, which run the API). Never throws into the request: a failure is logged.
+ * Record an act, push it and mail it, after the reply has been sent: the one place a person is told about something.
+ * Called by every route that likes, replies, follows or posts a page (the API, the web forms, and so the MCP tools,
+ * which run the API). A like is activity and push; a reply and a follow are also mailed to the person they happened
+ * to; a posted page is mailed to the author's followers and is nothing else. The mail never throws into the request.
  */
-export function announce(c: AppContext, act: Act): Promise<void> {
+export function announce(c: AppContext, act: Act | Posted): Promise<void> {
   return later(c, async () => {
+    if (act.kind === 'post') return mailFollowers(c, act.postId)
     const made = await record(c.env.DB, act, c.get('deps').now())
-    if (made) await announcePush(c.env, c.get('deps'), made)
+    if (!made) return
+    try {
+      await announcePush(c.env, c.get('deps'), made)
+    } finally {
+      // The mail goes whether or not a push service answered.
+      if (made.kind !== 'like') await mailNotice(c, { id: made.id, kind: made.kind })
+    }
   })
 }
 

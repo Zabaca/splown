@@ -380,7 +380,7 @@ api.post('/posts', async (c) => {
 
   const now = c.get('deps').now()
   const id = post.kind === 'reply' ? await insertReply(c.env.DB, me.id, replyTo!, post.text, now) : await insertArtifact(c.env, me.id, post, now)
-  if (post.kind === 'reply') await announce(c, { kind: 'reply', replyId: id })
+  await announce(c, post.kind === 'reply' ? { kind: 'reply', replyId: id } : { kind: 'post', postId: id })
   const row = await getPost(c.env.DB, id, me.id)
   return c.json({ ok: true, post: presentPost(row!, originsFor(c), true) }, 201)
 })

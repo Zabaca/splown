@@ -143,7 +143,7 @@ export async function verifyVapid(header: string) {
   return { claims: json(p), header: json(h), key: k }
 }
 
-export function harness(opts: { multiplier?: string; edge?: Pick<Env, 'RL_REGISTER' | 'RL_POST' | 'RL_REPORT' | 'RL_MAIL'>; mail?: 'ok' | 'refuse' | 'none'; background?: boolean; hold?: Promise<void>; vapid?: string; push?: PushPort } = {}) {
+export function harness(opts: { multiplier?: string; edge?: Pick<Env, 'RL_REGISTER' | 'RL_POST' | 'RL_REPORT' | 'RL_MAIL'>; mail?: 'ok' | 'refuse' | 'none'; /** Cloudflare's error code to refuse one message with (as the binding throws it), or nothing to take it. */ mailCode?: (message: Outgoing) => string | undefined; background?: boolean; hold?: Promise<void>; vapid?: string; push?: PushPort } = {}) {
   let clock = T0
   let ipCounter = 0
   const local = openLocalD1()
@@ -156,6 +156,8 @@ export function harness(opts: { multiplier?: string; edge?: Pick<Env, 'RL_REGIST
           async send(message: Outgoing) {
             await opts.hold
             if (opts.mail === 'refuse') throw Object.assign(new Error('refused'), { code: 'E_DELIVERY_FAILED' })
+            const code = opts.mailCode?.(message)
+            if (code) throw Object.assign(new Error(code), { code })
             mail.push(message)
             return { messageId: `msg-${mail.length}` }
           },

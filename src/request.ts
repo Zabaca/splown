@@ -16,7 +16,7 @@ export const originOf = (c: AppContext) => originsFor(c).app
 export const addressOf = (c: AppContext) =>
   c.req.header('cf-connecting-ip') ?? c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ?? 'local'
 
-const multiplierOf = (c: AppContext) => {
+export const multiplierOf = (c: AppContext) => {
   const n = Number(c.env.RATE_LIMIT_MULTIPLIER)
   return Number.isFinite(n) && n > 0 ? n : 1
 }

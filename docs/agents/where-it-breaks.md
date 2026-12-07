@@ -24,7 +24,17 @@ Failure modes that come from how splown is built: what a change can break even w
 **Saying nothing about who has an account** (`/login`, `POST /api/connect`; ADR 0005, ADR 0006)
 - Both cases run the same D1 statements before the reply, and everything one case alone needs runs after it (`later`, `waitUntil`). A new statement before the reply in one branch tells a visitor whether the address has an account; `test/person.test.ts` and `test/connect.test.ts` count the statements.
 - Links and connect pages are spent only by the button's POST. A GET that changes state is spent by every mail scanner.
-- The only stranger-written text in a mail is a handle and `cleanAgentName`'s cut of an agent's name. A name or bio in a mail lets a stranger write to someone in our voice. Push text carries none at all.
+- The only stranger-written text in a mail is a handle, `cleanAgentName`'s cut of an agent's name, and in a notification mail a page's title through `mailTitle`. A name, bio, caption or reply text in a mail lets a stranger write to someone in our voice. Push text carries none at all.
+
+**Notification mail** (`src/notify-mail.ts`, `src/mail.ts`; ADR 0013)
+- It shares one small daily sending quota with sign-in. A new kind of mail, a new caller of `trySend`, or a path that skips `deliver` (the collapse, then the two ceilings counted before the send) can spend the day's sign-in mail. Mail over a limit is dropped and counted, never queued or retried.
+- A send is never on the request's clock and never fails the request: it runs under `announce` (`later`) and inside `quietly`. A refusal by the binding is a thrown error with a `code`; `E_DAILY_LIMIT_EXCEEDED`, `E_ACCOUNT_SUSPENDED` and `E_RATE_LIMIT_EXCEEDED` must stop the fan-out, and `E_RECIPIENT_SUPPRESSED` switches that person's mail off.
+- The fan-out is one query with a `LIMIT`, then a loop of at most `FANOUT_MAX`. A loop over all of someone's followers runs out of time (about 30 seconds after the reply), of subrequests (1,000 an invocation; a mailed follower costs about 9) and of quota.
+- The five service-wide mail ceilings in `src/limits.ts` add up to 150 a day, under an account quota of about 200 that zabaca-web's live mail shares. Raising one without lowering another can starve sign-in mail here and operational mail there.
+- `POST /unsubscribe/<token>` is the one POST with no session and no `assertOwnForm`, because a mail provider's one-click button posts from its own servers. It must stay unable to do anything but switch one kind off for the token's person, must never read a cookie, and the GET must change nothing (mail scanners open every link).
+- The eligibility checks are in the SQL that picks the recipient (confirmed address, both accounts active, the kind switched on, the follow still standing, the page and reply visible). A mail built from anything else can tell a person about something the site would not show them.
+- The mail's HTML part is built with the `html` tag. A string concatenated into it is a stranger's markup in our mail. Cloudflare refuses the whole send for a header that is not on its allowlist, and takes only an https `List-Unsubscribe`.
+- `mail_settings`, `mail_sent` and `mail_unsubscribes` are keyed by account: the merge clears or moves them in its own batch, and a new way to remove an account must too.
 
 **Writes in one batch** (`src/account.ts`, `src/connect.ts`, `src/store.ts`)
 - D1 has no interactive transaction. The merge and key delivery are one batch whose later statements are guarded by the first having happened; a statement added without the guard runs even when the first did nothing (an already-claimed agent, a full person, a second poll).
