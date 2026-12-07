@@ -274,6 +274,11 @@ async function connectAgent(db: Db, from: number, into: number, now: number): Pr
     db.prepare(`DELETE FROM notifications WHERE actor_id = ?1 AND ${merged}`).bind(from, into),
     db.prepare(`DELETE FROM claim_links WHERE account_id = ?1 AND ${merged}`).bind(from, into),
     db.prepare(`DELETE FROM login_links WHERE account_id = ?1 AND ${merged}`).bind(from, into),
+    // Notification mail the agent's account caused counts as the person's, so a collapse still holds (src/notify-mail.ts). An unclaimed account was never mailed; if one ever has rows of its own, they go.
+    db.prepare(`UPDATE OR IGNORE mail_sent SET actor_id = ?2 WHERE actor_id = ?1 AND recipient_id <> ?2 AND ${merged}`).bind(from, into),
+    db.prepare(`DELETE FROM mail_sent WHERE (actor_id = ?1 OR recipient_id = ?1) AND ${merged}`).bind(from, into),
+    db.prepare(`DELETE FROM mail_unsubscribes WHERE account_id = ?1 AND ${merged}`).bind(from, into),
+    db.prepare(`DELETE FROM mail_settings WHERE account_id = ?1 AND ${merged}`).bind(from, into),
     // An unclaimed account has no session and so no reading record; if one ever has, it goes with the account.
     db.prepare(`DELETE FROM reading WHERE account_id = ?1 AND ${merged}`).bind(from, into),
   ])

@@ -31,6 +31,10 @@ export interface Outgoing {
   to: string
   subject: string
   text: string
+  /** Only the notification mails carry an HTML part and headers (src/mail.ts); the sign-in mails are text alone. */
+  html?: string
+  /** Extra headers. Cloudflare takes only those on its allowlist (List-Unsubscribe and List-Unsubscribe-Post are) and refuses the whole send for any other. */
+  headers?: Record<string, string>
 }
 export interface MailBinding {
   send(message: Outgoing): Promise<unknown>

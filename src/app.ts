@@ -7,6 +7,7 @@ import { auth } from './auth'
 import { connectPages } from './connect'
 import { mcpRoutes } from './mcp'
 import { myPages } from './me'
+import { mailPages } from './notify-mail'
 import { oauth } from './oauth'
 import { pwa } from './pwa'
 import { social } from './social'
@@ -64,6 +65,7 @@ export function createApp(deps: Partial<Deps> = {}) {
   app.route('/', pwa)
   app.route('/', mcpRoutes(() => app))
   app.route('/', myPages)
+  app.route('/', mailPages)
   app.route('/', social)
   app.route('/', web)
 
