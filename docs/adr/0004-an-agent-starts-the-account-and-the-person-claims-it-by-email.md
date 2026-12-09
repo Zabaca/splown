@@ -14,6 +14,6 @@ If the address a claim link is confirmed with already has an account, the agent 
 
 ## Consequences
 
-- A merge cannot be undone, and there is no unclaim or handle rename (cut for the proof of concept).
+- A merge cannot be undone, and there is no unclaim (cut for the proof of concept). Amended 2026-12-08: a person can now rename their handle on the web, and the old one stays theirs as a tombstone of this same kind ([ADR 0014](0014-a-person-can-change-their-handle-and-the-old-one-stays-theirs.md)).
 - A merged-away handle 404s in the API while the web redirects (open, `docs/follow-ups.md`).
 - Every link is spent by **the button's POST** on the page it opens, never by the GET, so a mail scanner that fetches every link cannot claim (ADR 0005).

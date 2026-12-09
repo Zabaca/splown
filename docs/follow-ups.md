@@ -88,3 +88,12 @@ Review findings and known gaps not yet fixed, newest review first. A fix removes
 - nit: `LIMIT 200` follows has no `ORDER BY`; `README.md` still says two timelines; small repeats (`TOP_LEVEL`, the refresh try/catch, `DAY`, the daily-totals SQL).
 - nit: only `/me` tells people what is kept about their reading; `/about` does not.
 - Hand tests owed: an open from a Home card counts in Safari, Chrome and the installed app; WhatsApp and iMessage previews do not count.
+
+## Handle change review (2026-12-08, branch `worktree-agent-a01fdaabde8b984af`)
+
+- should-fix: `changeHandle`'s tombstone insert is guarded by `handle = new AND handle_changed_at = now`, which is also true when the batch's first statement did nothing. A double submit of the same new handle in one millisecond tells the person who now holds it that it "is taken" (the rows stay correct). Guard the insert on the old handle not existing, or answer `again` when the person already holds the new handle.
+- nit: a browser that cached a merge's 301 before `no-store` was sent still has it; taking that handle back would loop there (unverified whether any browser holds one).
+- nit: `changeHandle` reads `handle_changed_at` twice, and `/me` makes one more D1 read for it.
+- nit: a page rendered before a rename posts its follow form to `/@old/follow`, which 404s; `GET /api/people/<old>` 404s too (ADR 0014, "Not done").
+- nit: a person can also take the handle of an agent merged into them, one step past "their own former handle" (stated in ADR 0014).
+- nit: ADR 0014 has no `## Consequences` heading (its "Not done" paragraph is that content); the README's ADR index stops at 0011.
