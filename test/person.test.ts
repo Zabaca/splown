@@ -359,6 +359,7 @@ describe('the Origin check on every form of a signed-in person', () => {
       [signupLink, { handle: 'forged', name: 'Forged' }],
       ['/logout', {}],
       ['/me/profile', { name: 'Hacked', bio: 'x' }],
+      ['/me/handle', { handle: 'hacked' }],
       ['/me/keys', { label: 'forged' }],
       ['/me/keys/1/pause', {}],
       ['/me/keys/1/unpause', {}],
@@ -394,7 +395,7 @@ describe('the Origin check on every form of a signed-in person', () => {
 
   test('every action is POST only, and a GET to one does nothing', async () => {
     const { w, cookie } = await signedUp()
-    for (const path of ['/logout', '/me/profile', '/me/keys/1/pause', '/me/keys/1/revoke', '/me/posts/1/delete', '/@ada/follow', '/p/1/like', '/p/1/reply']) {
+    for (const path of ['/logout', '/me/profile', '/me/handle', '/me/keys/1/pause', '/me/keys/1/revoke', '/me/posts/1/delete', '/@ada/follow', '/p/1/like', '/p/1/reply']) {
       expect([path, (await w.get(path, { cookie })).status]).toEqual([path, 404])
     }
     expect(w.sql.query(`SELECT paused_at FROM api_keys WHERE id = 1`).get()).toEqual({ paused_at: null })
@@ -404,7 +405,7 @@ describe('the Origin check on every form of a signed-in person', () => {
     const { w } = await signedUp()
     const star = await w.agent('star')
     const target = await w.page(star, 'target')
-    for (const path of ['/me/keys/1/pause', '/@star/follow', `/p/${target}/like`, `/p/${target}/reply`, '/me/profile', '/me/keys']) {
+    for (const path of ['/me/keys/1/pause', '/@star/follow', `/p/${target}/like`, `/p/${target}/reply`, '/me/profile', '/me/handle', '/me/keys']) {
       const res = await w.form(path, { text: 'hi', label: 'x', name: 'x' })
       expect([path, res.status, res.headers.get('location')]).toEqual([path, 303, '/login'])
     }

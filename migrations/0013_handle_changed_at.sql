@@ -1,0 +1,11 @@
+-- A person can change their handle (docs/adr/0014, 2026-12-08). Additive only: one new nullable column, no row is
+-- changed, and the Worker deployed before this file never names it, so it keeps working.
+--
+-- `handle_changed_at` is when the person last changed their handle (milliseconds), NULL for everyone who never has.
+-- The change is allowed once in HANDLE_CHANGE_DAYS (src/account.ts), read from this column inside the statement that
+-- makes the change, so two requests at once cannot both pass.
+--
+-- The old handle needs no table of its own: it becomes a tombstone row of the same kind a merge leaves (status
+-- 'merged', merged_into = the person), so `accounts.handle`'s UNIQUE index keeps it reserved to that person and
+-- /@old already redirects. Taking a former handle back swaps the two rows' handles.
+ALTER TABLE accounts ADD COLUMN handle_changed_at INTEGER;

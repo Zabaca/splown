@@ -38,6 +38,7 @@ Failure modes that come from how splown is built: what a change can break even w
 
 **Writes in one batch** (`src/account.ts`, `src/connect.ts`, `src/store.ts`)
 - D1 has no interactive transaction. The merge and key delivery are one batch whose later statements are guarded by the first having happened; a statement added without the guard runs even when the first did nothing (an already-claimed agent, a full person, a second poll).
+- A handle change (`changeHandle`) is one batch too: the first statement carries every condition (still the handle read, not changed in 30 days), the tombstone insert or the two swap steps are guarded by it. A handle is shown by joining `accounts` on the id, never copied into another table; a copy would still say the old one after a change, and `/@old` is the only thing that finds a person by an old handle.
 - Posting puts the R2 object first and deletes it if the insert fails; deleting removes rows first. Reversing either order leaves a row pointing at nothing.
 
 **Migrations and the deploy** (`migrations/`, `packages/infra/`; ADR 0011)

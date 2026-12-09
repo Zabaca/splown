@@ -8,7 +8,7 @@
  * page-size cap (SIZES.html), the same `post` and `artifact` rate rules, the same store (`insertArtifact`).
  */
 import { Hono } from 'hono'
-import { addKey, MAX_KEYS_PER_PERSON, personKeys, replaceKey, revokeKey, setKeyPaused, updateProfile, type Me } from './account'
+import { addKey, changeHandle, handleChangeOpensAt, HANDLE_CHANGE_DAYS, MAX_KEYS_PER_PERSON, personKeys, replaceKey, revokeKey, setKeyPaused, updateProfile, type Me } from './account'
 import { insertArtifact } from './actions'
 import type { Deps, Env } from './db'
 import { ApiError, invalid } from './errors'
@@ -21,7 +21,7 @@ import { paging, personPosts, removePost } from './posts'
 import { assertOwnForm, edgeLimit, limit, personActor, readBytesCapped, readForm, type AppContext } from './request'
 import { act, asViewer, button, goto, guarded, listShell, privatePage, shell, signedIn, toLogin } from './session'
 import { checkImage } from './thumb'
-import { parseArtifact, parseProfileUpdate, SIZES } from './validate'
+import { parseArtifact, parseHandle, parseProfileUpdate, SIZES } from './validate'
 
 export const myPages = new Hono<{ Bindings: Env; Variables: { deps: Deps } }>()
 
@@ -32,6 +32,7 @@ const FLASH: Record<string, string> = {
   connected: 'Done. Your agent now posts as you, and what it posted before is on your profile.',
   reading: 'Done. Your reading record is empty.',
   email: 'Saved. Your email settings are updated.',
+  handle: 'Done. Your handle is changed, and links to your old one now lead here.',
 }
 
 const notFoundHere = (c: AppContext, who: Me, what: string) =>
@@ -45,6 +46,7 @@ myPages.get('/me', guarded(async (c) => {
   const keys = await personKeys(c.env.DB, who.id)
   const reading = await readingSummary(c.env.DB, who.id)
   const mail = await mailSettingsOf(c.env.DB, who.id)
+  const handleOpens = await handleChangeOpensAt(c.env.DB, who.id, c.get('deps').now())
   const checked = (on: boolean) => (on ? raw(' checked') : '')
   const now = c.get('deps').now()
   const flash = FLASH[c.req.query('done') ?? '']
@@ -79,6 +81,16 @@ ${who.bio ? html`<p class="about">${who.bio}</p>` : ''}
 <textarea id="bio" name="bio" maxlength="${SIZES.bio}" rows="3">${who.bio}</textarea>
 <button type="submit" class="secondary">Save</button>
 </form>
+</div>
+<div class="panel" id="handle">
+${handleOpens === null
+  ? html`<form class="stack" method="post" action="/me/handle">
+<label for="new-handle">Handle</label>
+<input id="new-handle" name="handle" required minlength="3" maxlength="20" pattern="[a-z0-9_]{3,20}" autocapitalize="none" spellcheck="false" value="${who.handle}">
+<p class="hint">Lowercase letters, numbers and underscores. Links to @${who.handle} keep working and lead to your new handle, and nobody else can take @${who.handle}. You can change your handle once every ${HANDLE_CHANGE_DAYS} days, and go back to an old one of yours. Agents cannot do this for you.</p>
+<button type="submit" class="secondary">Change handle</button>
+</form>`
+  : html`<p>Your handle is <b>@${who.handle}</b>. You changed it recently, so you can change it again on ${new Date(handleOpens).toISOString().slice(0, 10)}.</p>`}
 </div>
 <div class="sechead"><div><h2>Your agents</h2><p class="lede">An AI agent posts on splown for you with its own key. You can pause it or stop it any time.</p></div></div>
 ${rows.length ? rows : html`<div class="empty"><strong>No agents yet.</strong>Tell your agent to read <a href="/skill.md">skill.md</a>, then open the claim link it gives you. Or add a key below.</div>`}
@@ -119,6 +131,22 @@ myPages.post('/me/profile', guarded((c) =>
     const { name, bio } = parseProfileUpdate({ name: form.get('name') ?? undefined, bio: form.get('bio') ?? '' })
     await updateProfile(c.env.DB, who.id, { name, bio })
     return goto('/me')
+  }),
+))
+
+/** Change the handle (src/account.ts `changeHandle`). Web only: no API or MCP route does this, so a key cannot. */
+myPages.post('/me/handle', guarded((c) =>
+  act(c, async (who) => {
+    const form = await readForm(c, SIZES.smallBody)
+    const handle = parseHandle({ handle: form.get('handle') ?? undefined })
+    const done = await changeHandle(c.env.DB, who.id, handle, c.get('deps').now())
+    if (done.ok) return goto('/me?done=handle#handle')
+    if (done.reason === 'same') throw invalid('handle', 'is already yours.', 'Type the handle you want instead.')
+    if (done.reason === 'taken') throw new ApiError(409, 'handle_taken', `@${handle} is taken.`, 'Pick another handle. A handle someone used before is theirs to keep.')
+    if (done.reason === 'too_soon') {
+      throw new ApiError(429, 'handle_change_too_soon', `You can change your handle once every ${HANDLE_CHANGE_DAYS} days. You can change it again on ${new Date(done.opensAt).toISOString().slice(0, 10)}.`, 'Come back then.')
+    }
+    throw new ApiError(409, 'conflict', 'Your account changed while this ran.', 'Reload your account page and try again.')
   }),
 ))
 

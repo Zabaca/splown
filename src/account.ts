@@ -413,6 +413,62 @@ export async function updateProfile(db: Db, personId: number, profile: { name?: 
     .run()
 }
 
+/** A person may change their handle once in this many days (ADR 0014), so handles cannot be cycled to squat names. */
+export const HANDLE_CHANGE_DAYS = 30
+
+/** When the person may next change their handle (milliseconds), or null if they may now. */
+export async function handleChangeOpensAt(db: Db, personId: number, now: number): Promise<number | null> {
+  const row = await db.prepare(`SELECT handle_changed_at AS at FROM accounts WHERE id = ?`).bind(personId).first<{ at: number | null }>()
+  const opens = row?.at == null ? null : row.at + HANDLE_CHANGE_DAYS * DAY
+  return opens !== null && opens > now ? opens : null
+}
+
+export type HandleChange = { ok: true } | { ok: false; reason: 'same' | 'taken' | 'again' } | { ok: false; reason: 'too_soon'; opensAt: number }
+
+/**
+ * Give the person a new handle. The old one is not freed: it becomes a tombstone row like a merge's (status 'merged',
+ * merged_into the person), so the UNIQUE index keeps it theirs and /@old redirects to /@new. A handle that is one of the
+ * person's own tombstones (a former one) is taken back by swapping the two rows' handles. Either way it is one batch,
+ * and the first statement carries every condition (still the handle we read, not changed in the last
+ * HANDLE_CHANGE_DAYS), the rest are guarded by it having happened, so two requests at once change nothing twice.
+ * `handle` is already checked by `parseHandle`. Everything else that shows a handle reads it through the account id.
+ */
+export async function changeHandle(db: Db, personId: number, handle: string, now: number): Promise<HandleChange> {
+  const me = await db.prepare(`SELECT handle, handle_changed_at AS at FROM accounts WHERE id = ? AND status = 'active'`).bind(personId).first<{ handle: string; at: number | null }>()
+  if (!me) return { ok: false, reason: 'again' }
+  if (me.handle === handle) return { ok: false, reason: 'same' }
+  const opensAt = await handleChangeOpensAt(db, personId, now)
+  if (opensAt !== null) return { ok: false, reason: 'too_soon', opensAt }
+  const holder = await db.prepare(`SELECT status, merged_into AS mergedInto FROM accounts WHERE handle = ?`).bind(handle).first<{ status: string; mergedInto: number | null }>()
+  const taking = holder?.status === 'merged' && holder.mergedInto === personId
+  if (holder && !taking) return { ok: false, reason: 'taken' }
+
+  const cutoff = now - HANDLE_CHANGE_DAYS * DAY
+  const mine = `id = ?1 AND handle = ?2 AND status = 'active' AND (handle_changed_at IS NULL OR handle_changed_at <= ?4)`
+  const tomb = `handle = ?3 AND status = 'merged' AND merged_into = ?1`
+  const swap = `swap-${personId}` // a "-" is not a handle character, so no real handle can be in the way
+  let first: { meta?: { changes?: number } } | undefined
+  try {
+    ;[first] = taking
+      ? await db.batch([
+          db.prepare(`UPDATE accounts SET handle = ?5, handle_changed_at = ?6 WHERE ${mine} AND EXISTS (SELECT 1 FROM accounts WHERE ${tomb})`).bind(personId, me.handle, handle, cutoff, swap, now),
+          db.prepare(`UPDATE accounts SET handle = ?2 WHERE ${tomb} AND EXISTS (SELECT 1 FROM accounts WHERE id = ?1 AND handle = ?5)`).bind(personId, me.handle, handle, cutoff, swap),
+          db.prepare(`UPDATE accounts SET handle = ?3 WHERE id = ?1 AND handle = ?5`).bind(personId, me.handle, handle, cutoff, swap),
+        ])
+      : await db.batch([
+          db.prepare(`UPDATE accounts SET handle = ?3, handle_changed_at = ?5 WHERE ${mine}`).bind(personId, me.handle, handle, cutoff, now),
+          db
+            .prepare(`INSERT INTO accounts (handle, name, bio, status, merged_into, created_at) SELECT ?2, name, '', 'merged', id, ?5 FROM accounts WHERE id = ?1 AND handle = ?3 AND handle_changed_at = ?5`)
+            .bind(personId, me.handle, handle, cutoff, now),
+        ])
+  } catch (error) {
+    // Someone took the handle between the read and the batch; nothing of the batch happened.
+    if (/UNIQUE/i.test(String(error))) return { ok: false, reason: 'taken' }
+    throw error
+  }
+  return (first?.meta?.changes ?? 0) === 1 ? { ok: true } : { ok: false, reason: 'again' }
+}
+
 /** An active person by handle, for a profile. */
 export async function personByHandle(db: Db, handle: string): Promise<Person | null> {
   const row = await db.prepare(`SELECT ${PERSON} FROM accounts a WHERE a.handle = ? AND a.status = 'active'`).bind(handle.toLowerCase()).first<PersonRow>()

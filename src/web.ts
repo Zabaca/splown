@@ -307,9 +307,12 @@ web.get('/:at{@[A-Za-z0-9_]+}', async (c) => {
   const viewer = await signedIn(c)
   const person = await personByHandle(c.env.DB, handle)
   if (!person) {
-    // A handle that belonged to an agent folded into a person's account: the posts are theirs now.
+    // A handle that belonged to an agent folded into a person's account, or that the person has since changed: the posts are theirs. Not cacheable: a person can take an old handle back, and a browser that kept this answer would loop.
     const into = await mergedInto(c.env.DB, handle)
-    if (into) return c.redirect(`/@${into}`, 301)
+    if (into) {
+      c.header('cache-control', 'no-store')
+      return c.redirect(`/@${into}`, 301)
+    }
     return notFoundPage(c, viewer)
   }
   const [{ rows, nextCursor }, stats, follow] = await Promise.all([
