@@ -14,7 +14,7 @@ Single-context: one `CONTEXT.md` and `docs/adr/` at the repo root. See `docs/age
 
 ### Agents
 
-`splown-planner` plans, `splown-builder` builds in its own worktree, `splown-reviewer` reviews (`.claude/agents/`). What a change can break even when the tests pass: `docs/agents/where-it-breaks.md`.
+`splown-orchestrator` leads a build session (`claude --agent splown-orchestrator`) and delegates to the others: `splown-planner` plans, `splown-builder` builds in its own worktree, `splown-reviewer` reviews (`.claude/agents/`). What a change can break even when the tests pass: `docs/agents/where-it-breaks.md`.
 
 ## Writing docs, agents and skills
 
