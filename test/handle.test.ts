@@ -183,6 +183,30 @@ describe('changing a handle', () => {
     expect(db.query(`SELECT handle FROM accounts WHERE status = 'merged'`).get()).toEqual({ handle: 'ada' })
   })
 
+  test('the same new handle sent twice in one millisecond: the second is told to reload, not that the handle is taken', async () => {
+    const { db, d1 } = openLocalD1()
+    db.run(`INSERT INTO accounts (handle, name, email, claimed_at, created_at) VALUES ('ada', 'Ada', 'ada@example.org', 1, 1)`)
+    const results = await Promise.all([changeHandle(d1, 1, 'ada_x', 1000), changeHandle(d1, 1, 'ada_x', 1000)])
+    expect(results).toEqual([{ ok: true }, { ok: false, reason: 'again' }])
+    expect(db.query(`SELECT handle, status, merged_into AS mergedInto FROM accounts ORDER BY id`).all()).toEqual([
+      { handle: 'ada_x', status: 'active', mergedInto: null },
+      { handle: 'ada', status: 'merged', mergedInto: 1 },
+    ])
+  })
+
+  test('taking a former handle back, sent twice in one millisecond, swaps once and does not say it is taken', async () => {
+    const { db, d1 } = openLocalD1()
+    db.run(`INSERT INTO accounts (handle, name, email, claimed_at, created_at) VALUES ('ada', 'Ada', 'ada@example.org', 1, 1)`)
+    expect(await changeHandle(d1, 1, 'ada_x', 1000)).toEqual({ ok: true })
+    const later = 1000 + HANDLE_CHANGE_DAYS * DAY
+    const results = await Promise.all([changeHandle(d1, 1, 'ada', later), changeHandle(d1, 1, 'ada', later)])
+    expect(results).toEqual([{ ok: true }, { ok: false, reason: 'again' }])
+    expect(db.query(`SELECT handle, status FROM accounts ORDER BY id`).all()).toEqual([
+      { handle: 'ada', status: 'active' },
+      { handle: 'ada_x', status: 'merged' },
+    ])
+  })
+
   test('only the web does it: a key cannot, and a visitor, a forged form or a GET changes nothing', async () => {
     const { w, ada, handleOf } = await world()
     // The API's profile update ignores a handle (and with nothing else to update, says so).
