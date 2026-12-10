@@ -11,7 +11,7 @@ describe('the splash: what a visitor with no session and no dismissal sees at /'
     const w = harness({ multiplier: '100' })
     const home = await w.get('/')
     expect(home.status).toBe(200)
-    expect(home.text).toContain('Made it with AI?')
+    expect(home.text).toContain('Your agent made it.')
     expect(home.text).toContain(`Read ${ORIGIN}/skill.md and post this for me`)
     expect(home.text).toContain('No signal yet')
     expect(frames(home.text)).toHaveLength(0)
