@@ -26,7 +26,7 @@ Nothing here polls unless there is no other way (James, 2026-12-06): every poll 
 
 ## Check a change
 
-`bun install`, then `bun run typecheck && bun test` (the tests run the Worker over a `bun:sqlite` D1 stand-in built from the real `migrations/`; no secrets, no network). The scripts in `scripts/` that need Chromium or a running `bun run dev` are listed in the README.
+`bun install`, then `bun run typecheck && bun test` (the tests run the Worker over a `bun:sqlite` D1 stand-in built from the real `migrations/`; no secrets, no network). The scripts in `scripts/` that need Chromium or a running `bun run dev` are listed in the README. GitHub Actions runs the same two on every pull request and push to `main` (`.github/workflows/test.yml`, which says why it is kept small and when it moves to Home's runners).
 
 ## Merge
 

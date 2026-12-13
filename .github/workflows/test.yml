@@ -1,0 +1,45 @@
+# splown's checks (CLAUDE.md, "Check a change"): typecheck and the tests, on every pull request and every push to main.
+# One job, no secrets, no network beyond installing. The tests run the Worker over bun:sqlite and need no browser; the
+# scripts that do (scripts/probe-sandbox.ts, pwa-e2e.ts, mcp-e2e.ts) stay local checks.
+#
+# Zabaca is a free GitHub org (2,000 private-repo minutes a month, overrun twice), so this is kept small: a change that
+# touches only docs or screenshots does not run it, a newer push cancels the older run of the same branch, and bun's
+# download cache is kept between runs. A run is about one billed minute.
+#
+# Runner: GitHub-hosted for now. Home runs repo-scoped runners for Zabaca's private repos in the ryzen-9-next cluster
+# (ARC, `runs-on: zabaca-arc`, one lane per repository, Home's packages/infra/environments/ryzen-9/ci-*.ts), which cost
+# no minutes. When Home adds a `ci-splown` lane (and the runner GitHub App is installed on this repository), change
+# `runs-on` below to `zabaca-arc`; until then a job with that label would wait for a runner forever.
+name: test
+
+on:
+  pull_request:
+    paths-ignore: ['**/*.md', 'docs/**', 'screenshots/**', '.claude/**', '.varnick/**']
+  push:
+    branches: [main]
+    paths-ignore: ['**/*.md', 'docs/**', 'screenshots/**', '.claude/**', '.varnick/**']
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun test
