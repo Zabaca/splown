@@ -167,6 +167,23 @@ export function noticeMail(origin: string, unsubscribe: string, n: NoticeMail): 
   }
 }
 
+/**
+ * The mail to the operator when a post is reported (src/moderation.ts). Counts and our own link only: nothing a
+ * reporter or a poster wrote is in it, so a stranger cannot put words or a link in the operator's inbox through a report.
+ */
+export const reportMail = (origin: string, reports: number, posts: number): Composed => ({
+  subject: reports === 1 ? 'A post on splown was reported' : `${reports} reports are waiting on splown`,
+  text: [
+    reports === 1 ? 'Someone reported a post on splown.' : `${reports} reports on ${posts === 1 ? 'one post' : `${posts} posts`} are waiting on splown.`,
+    '',
+    'Read them, and hide the post or keep it up, here (you will be asked to sign in):',
+    `${origin}/moderation`,
+    '',
+    'Nothing is hidden automatically. You get at most one of these an hour; reports that come in between are on that page.',
+    '',
+  ].join('\n'),
+})
+
 // ---- Sending ----------------------------------------------------------------------------------------------------------
 
 export type Sent = { ok: true } | { ok: false; code: string }

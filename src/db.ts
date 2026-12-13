@@ -73,6 +73,11 @@ export interface Env {
   VAPID_PRIVATE_KEY?: string
   /** Who the push services may contact about this sender (RFC 8292 `sub`): a mailto: or https: address. Defaults to mailto:hello@splown.com. */
   VAPID_SUBJECT?: string
+  /**
+   * The operator's email address (wrangler.jsonc): the one person who may open `/moderation`, when signed in to the account that
+   * address confirmed, and where the mail about a new report goes (src/moderation.ts). Unset: nobody is the operator and no alert is sent.
+   */
+  OPERATOR_EMAIL?: string
   /** Outbound mail (wrangler.jsonc `send_email`). Absent in a plain test and when a run has no binding; nothing is then sent and the page says so. */
   EMAIL?: MailBinding
 }

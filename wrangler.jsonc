@@ -53,6 +53,10 @@
     // Who the browsers' push services may contact about this sender (RFC 8292 `sub`). The signing key itself is the Worker
     // secret VAPID_PRIVATE_KEY (a P-256 JWK from `bun scripts/make-vapid-key.ts`, put in production sops and pushed by
     // packages/infra/environments/production/feed.ts); without it push is off and the activity page does not offer it.
-    "VAPID_SUBJECT": "mailto:hello@splown.com"
+    "VAPID_SUBJECT": "mailto:hello@splown.com",
+    // The operator (docs/adr/0016): whoever is signed in to the account this address confirmed may open /moderation, and the
+    // mail about a new report goes here. Not a secret (being the operator takes opening a link mailed to it). Remove it and
+    // nobody is the operator.
+    "OPERATOR_EMAIL": "james@zabaca.com"
   }
 }

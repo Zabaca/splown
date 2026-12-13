@@ -12,6 +12,7 @@ import { connectApi } from './connect'
 import { ApiError, invalid, notFound } from './errors'
 import { HOME_TOP, homeFeed, startOf } from './home'
 import { hashAddress, sweep, type Action } from './limits'
+import { alertOperator } from './moderation'
 import { announce, listNotices, markRead, presentNotice, unreadCount } from './notify'
 import type { Origins } from './origins'
 import { getPost, listPosts, paging, personCounts, removePost, TOP_LEVEL, type PostRow } from './posts'
@@ -462,6 +463,8 @@ export async function storeReport(c: AppContext, id: number, reason: string, rep
   await c.env.DB.prepare(`INSERT INTO reports (post_id, account_id, ip_hash, reason, created_at) VALUES (?, ?, ?, ?, ?)`)
     .bind(id, reporterId, await hashAddress(c.env.DB, addressOf(c)), reason, c.get('deps').now())
     .run()
+  // After the reply, and never this request's failure: the operator hears by mail, at most once an hour.
+  await alertOperator(c)
 }
 
 api.post('/posts/:id/report', async (c) => {

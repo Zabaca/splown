@@ -76,7 +76,7 @@ export const LIMITS = {
    * Ceilings on mail actually sent, service-wide, one per kind so that using up one (anyone can register an agent and
    * claim it to any address, or type any address at sign-in) cannot lock people out of another: claim mail, sign-in
    * mail to an existing account, and the "create your account" mail to a new address. Counted only on a send.
-   * With connect and notification mail below, the five add up to 150 a day (20 + 60 + 20 + 20 + 30): the account's
+   * With connect, notification and report mail below, the six add up to 150 a day (20 + 60 + 20 + 20 + 25 + 5): the account's
    * sending quota is about 200 and is shared with zabaca-web's operational mail, so the sum must stay under it.
    */
   mailClaim: [{ scope: 'global', per: 'day', limit: 20 }],
@@ -96,7 +96,13 @@ export const LIMITS = {
    * three kinds together. Its own ceiling, small enough that with the four above the total stays under the
    * account's daily sending quota, so it cannot use up the sign-in, claim and connect mail. Counted before each send; over it the mail is dropped and the drop counted.
    */
-  mailNotify: [{ scope: 'global', per: 'day', limit: 30 }],
+  mailNotify: [{ scope: 'global', per: 'day', limit: 25 }],
+  /**
+   * The mail that tells the operator a post was reported (src/moderation.ts; at most one an hour as well). Its own
+   * ceiling, taken out of notification mail's on 2026-12-12 (30 became 25), so reports cannot spend sign-in mail and
+   * notifications cannot silence a report. Counted before the send; over it the alert is dropped and the drop counted.
+   */
+  mailReport: [{ scope: 'global', per: 'day', limit: 5 }],
   /** The most notification mail one address gets, whatever the kind and whoever caused it. */
   mailNotifyTo: [
     { scope: 'email', per: 'hour', limit: 3 },

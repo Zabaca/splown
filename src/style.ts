@@ -331,6 +331,10 @@ html.menu-open:has(.has-rail),html:has(.has-rail .rail:target){overflow:visible}
 .rowcard .byline{align-items:center}
 .rowcard .byline .chip{margin-left:auto}
 .rowcard .meta{margin:12px 0 0}
+.rowcard .quote{margin:12px 0 0;padding:0 0 0 12px;border-left:2px solid var(--line);font-size:14px;overflow-wrap:anywhere;white-space:pre-wrap}
+.rowcard .quote .meta{display:inline-block;margin:4px 0 0}
+.rowcard form.stack{margin-top:16px}
+.rowcard .who strong{overflow-wrap:anywhere}
 .actions{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;margin-top:16px}
 .actions button,.actions .btn{margin:0}
 .actions a:not(.btn){font-size:14px;font-weight:600;color:var(--muted)}
