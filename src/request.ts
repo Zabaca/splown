@@ -111,16 +111,16 @@ export function assertOwnForm(c: AppContext): void {
   }
 }
 
-/** Who is counted for a write: an API key (`k<id>`) or a signed-in person on the web (`p<id>`), and whether their limits are the verified ones. */
-export type Actor = { id: string; verified: boolean }
-export const keyActor = (caller: Caller): Actor => ({ id: `k${caller.keyId}`, verified: caller.verified })
+/** Who is counted for a write: an API key (`k<id>`) or a signed-in person on the web (`p<id>`), the account either acts for (`a<id>`, which the `person` rules count), and whether their limits are the verified ones. */
+export type Actor = { id: string; person: string; verified: boolean }
+export const keyActor = (caller: Caller): Actor => ({ id: `k${caller.keyId}`, person: `a${caller.id}`, verified: caller.verified })
 /** A person with a session has confirmed an email address, so they are always verified. */
-export const personActor = (person: Pick<Person, 'id'>): Actor => ({ id: `p${person.id}`, verified: true })
+export const personActor = (person: Pick<Person, 'id'>): Actor => ({ id: `p${person.id}`, person: `a${person.id}`, verified: true })
 
-/** Count one use of each action for this actor (if any) and their address. Throws 429 over a limit. */
+/** Count one use of each action for this actor (if any), the person they act for, and their address. Throws 429 over a limit. */
 export async function limit(c: AppContext, actor: Actor | null, actions: Action[]): Promise<void> {
   const ipHash = await hashAddress(c.env.DB, addressOf(c))
-  await enforce(c.env.DB, c.get('deps').now(), multiplierOf(c), { actor: actor?.id, ipHash, verified: actor?.verified }, actions)
+  await enforce(c.env.DB, c.get('deps').now(), multiplierOf(c), { actor: actor?.id, person: actor?.person, ipHash, verified: actor?.verified }, actions)
 }
 
 /** The same for a request that may send mail: counted per network and per address mailed (hashed), and the service-wide ceiling for `kind` is only read here (a send counts it, `countSend`). */
@@ -132,17 +132,17 @@ export async function mailLimit(c: AppContext, email: string, kind: 'mailClaim' 
   await enforce(db, now, multiplierOf(c), who, [kind], { peek: true })
 }
 
-type MailKind = 'mailClaim' | 'mailLogin' | 'mailSignup' | 'mailConnect'
+type MailKind = 'mailClaim' | 'mailLogin' | 'mailLoginTo' | 'mailSignup' | 'mailConnect'
 
-/** One mail went out: count it against the service-wide ceiling for its kind. */
-export async function countSend(c: AppContext, kind: MailKind): Promise<void> {
-  await enforce(c.env.DB, c.get('deps').now(), multiplierOf(c), {}, [kind])
+/** One mail went out: count it against the service-wide ceiling for its kind. `to` is the address it went to, for a kind that is counted per inbox (`mailLoginTo`). */
+export async function countSend(c: AppContext, kind: MailKind, to?: string): Promise<void> {
+  await enforce(c.env.DB, c.get('deps').now(), multiplierOf(c), to ? { emailHash: await hashEmail(c.env.DB, to) } : {}, [kind])
 }
 
-/** Whether the service-wide ceiling for `kind` still has room, counting nothing. For mail sent after the reply, where a ceiling that is full must not change what the visitor saw. */
-export async function peekCeiling(c: AppContext, kind: MailKind): Promise<boolean> {
+/** Whether the ceiling for `kind` (service-wide, or `to`'s own for a kind counted per inbox) still has room, counting nothing. For mail sent after the reply, where a ceiling that is full must not change what the visitor saw. */
+export async function peekCeiling(c: AppContext, kind: MailKind, to?: string): Promise<boolean> {
   try {
-    await enforce(c.env.DB, c.get('deps').now(), multiplierOf(c), {}, [kind], { peek: true })
+    await enforce(c.env.DB, c.get('deps').now(), multiplierOf(c), to ? { emailHash: await hashEmail(c.env.DB, to) } : {}, [kind], { peek: true })
     return true
   } catch (error) {
     if (error instanceof ApiError && error.status === 429) return false

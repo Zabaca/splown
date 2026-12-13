@@ -277,7 +277,7 @@ describe('the service worker', () => {
       title: '@ada liked your page',
       options: { body: '“Bouncing dots”', tag: 'likes', renotify: true, icon: '/icons/icon-192.png', badge: '/icons/badge-96.png', data: { path: '/p/9' } },
     })
-    for (const path of ['//evil.example/x', 'https://evil.example', 'javascript:alert(1)', 5, undefined]) {
+    for (const path of ['//evil.example/x', '/\\evil.example/x', 'https://evil.example', 'javascript:alert(1)', 5, undefined]) {
       await w.push({ title: 't', path })
       expect(w.shown[w.shown.length - 1]!.options.data, String(path)).toEqual({ path: '/activity' })
     }

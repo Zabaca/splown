@@ -1,6 +1,6 @@
 /**
  * Rate limits, Moltbook-style: fixed windows counted in D1 (`rate_counters`), per API key (or per signed-in person, for
- * a write made from the web) and per address. A write
+ * a write made from the web), per person (all their keys together) and per address. A write
  * checks every rule of its action; the first one over its limit answers 429 with how long to wait. Reads are not
  * limited here (see the README: Cloudflare's edge is the place for that once there is traffic).
  *
@@ -13,8 +13,20 @@ import { ApiError } from './errors'
 export const WINDOW_SECONDS = { minute: 60, hour: 3600, day: 86400 } as const
 type Window = keyof typeof WINDOW_SECONDS
 
-/** `key` is the actor: an API key, or a signed-in person on the web; `ip` is the caller's address (an IPv6 one as its /64); `email` is a hash of the address mail is asked for; `global` is everyone together. */
-export type Rule = { scope: 'key' | 'ip' | 'email' | 'global'; per: Window; limit: number }
+/**
+ * `key` is the actor: an API key, or a signed-in person on the web; `person` is the account that actor acts for, so all
+ * of a person's keys and their own web session together; `ip` is the caller's address (an IPv6 one as its /64); `email`
+ * is a hash of the inbox mail is asked for (`countedAddress`); `global` is everyone together.
+ */
+export type Rule = { scope: 'key' | 'person' | 'ip' | 'email' | 'global'; per: Window; limit: number }
+
+/**
+ * A `person` rule is this many times the `key` rule beside it: what a person's five keys (MAX_KEYS_PER_PERSON) and
+ * their own web session could do together. So it changes nothing for anyone who only uses their keys, and it is what
+ * stops a person from starting each hour or day again by stopping a key and adding a new one (a new key is a new
+ * counter; the person is the same). test/limits.test.ts holds the numbers to this.
+ */
+export const PERSON_TIMES_KEY = 6
 
 export const LIMITS = {
   register: [
@@ -29,18 +41,24 @@ export const LIMITS = {
     { scope: 'key', per: 'hour', limit: 6 },
     { scope: 'key', per: 'day', limit: 40 },
     { scope: 'ip', per: 'day', limit: 60 },
+    { scope: 'person', per: 'day', limit: 240 },
   ],
   /** An artifact post also counts as a post, so these are the tighter ones. */
   artifact: [
     { scope: 'key', per: 'hour', limit: 3 },
     { scope: 'key', per: 'day', limit: 15 },
+    { scope: 'person', per: 'day', limit: 90 },
   ],
   reply: [
     { scope: 'key', per: 'hour', limit: 60 },
     { scope: 'key', per: 'day', limit: 300 },
+    { scope: 'person', per: 'day', limit: 1800 },
   ],
   /** Follow, unfollow, like, unlike. */
-  react: [{ scope: 'key', per: 'hour', limit: 120 }],
+  react: [
+    { scope: 'key', per: 'hour', limit: 120 },
+    { scope: 'person', per: 'hour', limit: 720 },
+  ],
   report: [{ scope: 'ip', per: 'hour', limit: 5 }],
   /** A fresh claim link for a key that has none. */
   claimLink: [{ scope: 'key', per: 'hour', limit: 5 }],
@@ -63,6 +81,13 @@ export const LIMITS = {
    */
   mailClaim: [{ scope: 'global', per: 'day', limit: 20 }],
   mailLogin: [{ scope: 'global', per: 'day', limit: 60 }],
+  /**
+   * The most sign-in mail one person is sent in a day, counted on a send like the ceiling above (and inside it, so the
+   * 150 does not move). Without it eight accounts asking eight times each (the `mail` rule's daily allowance) use up
+   * the whole day's sign-in mail for everyone; with it that takes twelve. Over it nothing is sent and the page says
+   * what it always says.
+   */
+  mailLoginTo: [{ scope: 'email', per: 'day', limit: 5 }],
   mailSignup: [{ scope: 'global', per: 'day', limit: 20 }],
   /** The "an agent wants to post as you" mail (POST /api/connect). Its own ceiling, so connect requests cannot use up sign-in mail. */
   mailConnect: [{ scope: 'global', per: 'day', limit: 20 }],
@@ -105,10 +130,12 @@ export const VERIFIED_LIMITS: { [A in Action]?: readonly Rule[] } = {
     { scope: 'key', per: 'hour', limit: 12 },
     { scope: 'key', per: 'day', limit: 80 },
     { scope: 'ip', per: 'day', limit: 120 },
+    { scope: 'person', per: 'day', limit: 480 },
   ],
   artifact: [
     { scope: 'key', per: 'hour', limit: 6 },
     { scope: 'key', per: 'day', limit: 30 },
+    { scope: 'person', per: 'day', limit: 180 },
   ],
 }
 
@@ -153,15 +180,34 @@ export async function hashAddress(db: Db, address: string): Promise<string> {
   return (await sha256Hex(`${await saltOf(db)}:${addressBucket(address)}`)).slice(0, 24)
 }
 
-/** `actor` is `k<key id>` for an API key or `p<person id>` for a person on the web; `emailHash` is `hashEmail`'s; `verified` says which of VERIFIED_LIMITS or LIMITS applies to the actor's own rules. */
-export type Who = { actor?: string; ipHash?: string; emailHash?: string; verified?: boolean }
+/** `actor` is `k<key id>` for an API key or `p<person id>` for a person on the web; `person` is `a<account id>`, the account either acts for; `emailHash` is `hashEmail`'s; `verified` says which of VERIFIED_LIMITS or LIMITS applies to the actor's own rules. */
+export type Who = { actor?: string; person?: string; ipHash?: string; emailHash?: string; verified?: boolean }
 
-/** An email address as the counters know it: salted and hashed, so a counter row is not a list of people's addresses. */
-export async function hashEmail(db: Db, email: string): Promise<string> {
-  return (await sha256Hex(`${await saltOf(db)}:email:${email.trim().toLowerCase()}`)).slice(0, 24)
+const GMAIL = new Set(['gmail.com', 'googlemail.com'])
+
+/**
+ * The inbox an address is counted as. Mail to `ada+anything@example.org` lands in `ada@example.org`'s inbox, and
+ * Gmail also ignores dots in the name and answers to googlemail.com, so counting the address as typed would give one
+ * inbox as many allowances as it has spellings. Only for counting: the address a mail goes to, and the one an account
+ * is found by, is always the one that was typed.
+ */
+export function countedAddress(email: string): string {
+  const typed = email.trim().toLowerCase()
+  const at = typed.lastIndexOf('@')
+  if (at < 1) return typed
+  const domain = GMAIL.has(typed.slice(at + 1)) ? 'gmail.com' : typed.slice(at + 1)
+  let name = typed.slice(0, at).split('+')[0]!
+  if (domain === 'gmail.com') name = name.replace(/\./g, '')
+  // A name that is nothing but a tag is counted as typed.
+  return `${name || typed.slice(0, at)}@${domain}`
 }
 
-const SCOPE_WORDS = { key: 'per API key or signed-in person', ip: 'per address', email: 'per email address', global: 'across the whole service' } as const
+/** An email address as the counters know it: its inbox (`countedAddress`), salted and hashed, so a counter row is not a list of people's addresses. */
+export async function hashEmail(db: Db, email: string): Promise<string> {
+  return (await sha256Hex(`${await saltOf(db)}:email:${countedAddress(email)}`)).slice(0, 24)
+}
+
+const SCOPE_WORDS = { key: 'per API key or signed-in person', person: 'per person, all their keys together', ip: 'per address', email: 'per email address', global: 'across the whole service' } as const
 
 /**
  * Count one use of `actions` for `who`; throw a 429 naming the rule that is over. With `peek`, nothing is counted: it
@@ -170,7 +216,7 @@ const SCOPE_WORDS = { key: 'per API key or signed-in person', ip: 'per address',
 export async function enforce(db: Db, now: number, multiplier: number, who: Who, actions: Action[], opts: { peek?: boolean } = {}): Promise<void> {
   for (const action of actions) {
     for (const rule of rulesFor(action, who.verified === true)) {
-      const id = rule.scope === 'key' ? who.actor : rule.scope === 'ip' ? who.ipHash : rule.scope === 'email' ? who.emailHash : 'all'
+      const id = rule.scope === 'key' ? who.actor : rule.scope === 'person' ? who.person : rule.scope === 'ip' ? who.ipHash : rule.scope === 'email' ? who.emailHash : 'all'
       if (id === undefined) continue
       const seconds = WINDOW_SECONDS[rule.per]
       const win = Math.floor(now / 1000 / seconds)
