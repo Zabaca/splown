@@ -30,4 +30,5 @@ stdout is only the private key, stderr the public half; nothing is written to a 
 
 - Replacing the VAPID key turns push off on every device until each person turns it off and on again.
 - Real delivery through Google's, Apple's or Mozilla's service is checked only after a deploy: `scripts/pwa-e2e.ts` stands in for `pushManager.subscribe`, since a Chromium without Google's keys cannot reach Google's push service.
-- Open findings (a signed-out browser keeps the last person's subscription, the device trim, `safePath`, `announcePush` filtering) are in `docs/follow-ups.md`.
+- Signing out takes that browser off the person's devices (since 2026-12-12): `/app.js` puts the browser's push address in the sign-out form and `/logout` deletes that row, only ever for the person signing out. The browser keeps its subscription, so the next person to turn notifications on there reuses it under their own account. A sign-out with no script leaves the row, as no script could have made it.
+- Open findings (the device trim, `announcePush` filtering) are in `docs/follow-ups.md`.

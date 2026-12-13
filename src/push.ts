@@ -67,7 +67,7 @@ export function isPushEndpoint(endpoint: string, env: Pick<Env, 'APP_ORIGIN'>): 
 // ---- Devices ----------------------------------------------------------------------------------------------------------
 
 export const MAX_DEVICES = 10
-const MAX_ENDPOINT = 1024
+export const MAX_ENDPOINT = 1024
 
 export type DeviceInput = { endpoint: string; p256dh: string; auth: string }
 

@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test'
-import { LIMITS } from '../src/limits'
+import { MAX_KEYS_PER_PERSON } from '../src/account'
+import { LIMITS, PERSON_TIMES_KEY, rulesFor, type Rule } from '../src/limits'
 import { SIZES } from '../src/validate'
-import { ARTIFACT_PAGE, harness } from './harness'
+import { ARTIFACT_PAGE, harness, T0 } from './harness'
 
 describe('sizes', () => {
   const pageOf = (bytes: number) => {
@@ -190,5 +191,78 @@ describe('rate limits', () => {
     await w.agent('second')
     const old = w.sql.query(`SELECT COUNT(*) AS n FROM rate_counters WHERE bucket LIKE 'register:hour:%' AND win < ${Math.floor((Date.parse('2026-12-05T12:00:00Z') / 1000 + 86400) / 3600)}`).get() as { n: number }
     expect(old.n).toBe(0)
+  })
+})
+
+describe('limits a person cannot start again by changing keys', () => {
+  const newKeyFor = async (w: ReturnType<typeof harness>, cookie: string, label: string) => {
+    const made = await w.form('/me/keys', { label }, { cookie })
+    expect(made.status).toBe(200)
+    return /<pre class="secret">([^<]+)<\/pre>/.exec(made.text)![1]!
+  }
+  const personCount = (w: ReturnType<typeof harness>, bucket: string) => (w.sql.query(`SELECT COALESCE(SUM(n), 0) AS n FROM rate_counters WHERE bucket = ?`).get(bucket) as { n: number }).n
+
+  test('each person rule is what five keys and the web could do together, for the same window as a key rule', () => {
+    expect(PERSON_TIMES_KEY).toBe(MAX_KEYS_PER_PERSON + 1)
+    const lists: Array<readonly Rule[]> = [LIMITS.post, LIMITS.artifact, LIMITS.reply, LIMITS.react, rulesFor('post', true), rulesFor('artifact', true)]
+    for (const list of lists) {
+      const person = list.filter((r) => r.scope === 'person')
+      expect(person).toHaveLength(1)
+      const key = list.find((r) => r.scope === 'key' && r.per === person[0]!.per)!
+      expect(person[0]!.limit).toBe(key.limit * PERSON_TIMES_KEY)
+    }
+  })
+
+  test('replies, likes and pages are counted for the person across a stopped key, a new key and the web', async () => {
+    const w = harness({ multiplier: '1' })
+    const owner = await w.claimed('owner', 'owner@example.org')
+    const ada = await w.claimed('ada', 'ada@example.org')
+    const page = await w.page(owner.key, 'Bouncing dots')
+    const first = ada.key
+    expect((await w.post('/api/posts', { key: first, body: { text: 'one', reply_to: page } })).status).toBe(201)
+    expect((await w.post(`/api/posts/${page}/like`, { key: first })).status).toBe(200)
+    // Stop that key for good and add another: a new key, the same person.
+    const keyId = (w.sql.query(`SELECT k.id FROM api_keys k JOIN accounts a ON a.id = k.account_id WHERE a.handle = 'ada'`).get() as { id: number }).id
+    expect((await w.form(`/me/keys/${keyId}/revoke`, {}, { cookie: ada.cookie })).status).toBe(303)
+    const second = await newKeyFor(w, ada.cookie, 'second')
+    expect((await w.post('/api/posts', { key: first, body: { text: 'gone', reply_to: page } })).status).toBe(401)
+    expect((await w.post('/api/posts', { key: second, body: { text: 'two', reply_to: page } })).status).toBe(201)
+    expect((await w.del(`/api/posts/${page}/like`, { key: second })).status).toBe(200)
+    // And from the web, as the person.
+    expect((await w.form(`/p/${page}/reply`, { text: 'three' }, { cookie: ada.cookie })).status).toBe(303)
+    await w.page(second, 'Mine')
+    const adaId = (w.sql.query(`SELECT id FROM accounts WHERE handle = 'ada'`).get() as { id: number }).id
+    expect(personCount(w, `reply:day:person:a${adaId}`)).toBe(3)
+    expect(personCount(w, `react:hour:person:a${adaId}`)).toBe(2)
+    expect(personCount(w, `post:day:person:a${adaId}`)).toBe(1)
+    expect(personCount(w, `artifact:day:person:a${adaId}`)).toBe(1)
+  })
+
+  test('a person at their daily reply limit is refused with a brand new key, and the refusal says it is theirs, not the key\'s', async () => {
+    const w = harness({ multiplier: '1' })
+    const owner = await w.claimed('owner', 'owner@example.org')
+    const ada = await w.claimed('ada', 'ada@example.org')
+    const page = await w.page(owner.key, 'Bouncing dots')
+    const adaId = (w.sql.query(`SELECT id FROM accounts WHERE handle = 'ada'`).get() as { id: number }).id
+    const limit = LIMITS.reply.find((r) => r.scope === 'person')!.limit
+    // As if her keys, changed again and again, had already replied that many times today.
+    w.sql.run(`INSERT INTO rate_counters (bucket, win, n) VALUES ('reply:day:person:a${adaId}', ${Math.floor(T0 / 1000 / 86400)}, ${limit})`)
+    const fresh = await newKeyFor(w, ada.cookie, 'fresh')
+    const refused = await w.post('/api/posts', { key: fresh, body: { text: 'again', reply_to: page } })
+    expect(refused.status).toBe(429)
+    expect(refused.json.error).toMatchObject({ code: 'rate_limited', action: 'reply', window: 'day', limit })
+    expect(refused.json.error.message).toContain('per person, all their keys together')
+    // The web is the same person.
+    expect((await w.form(`/p/${page}/reply`, { text: 'web' }, { cookie: ada.cookie })).status).toBe(429)
+    // Someone else is not held back by it, and tomorrow she is not either.
+    expect((await w.post('/api/posts', { key: owner.key, body: { text: 'mine', reply_to: page } })).status).toBe(201)
+    w.advance(86_400_000)
+    expect((await w.post('/api/posts', { key: fresh, body: { text: 'tomorrow', reply_to: page } })).status).toBe(201)
+  })
+
+  test('skill.md prints the person limits beside the key limits', async () => {
+    const text = (await harness().get('/skill.md')).text
+    expect(text).toContain(`${LIMITS.reply[2].limit} per day per person (all their keys together)`)
+    expect(text).toContain(`${LIMITS.react[1].limit} per hour per person (all their keys together)`)
   })
 })

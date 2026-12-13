@@ -8,6 +8,9 @@
  *   authorize   GET/POST /oauth/authorize: the person's own web session decides. Not signed in: through /login and back.
  *               Signed in: a page that names the app and where the browser goes next, with Allow and Deny (the POST is
  *               an own-form POST, Origin checked). PKCE (S256) is required, the code lasts 10 minutes and works once.
+ *               A request that is wrong goes back to the app by itself only when the app is on the person's own machine
+ *               (localhost, or an app's own scheme); to a website it is a page with a link (`errorBack`), because anyone
+ *               can register a client, and a link here that forwarded by itself would be a bounce to their site.
  *   token       POST /oauth/token: the code and its PKCE verifier buy an access token. The token IS a splown API key (a row of
  *               `api_keys`, tied to the client), so the person sees it on /me and can pause or revoke it like any agent, and
  *               everything that accepts a key accepts it. There is no refresh token and no expiry: it lasts until revoked,
@@ -207,7 +210,7 @@ type AuthParams = { redirectUri: string; state: string | null; challenge: string
 
 type AuthCheck =
   | { kind: 'fatal'; message: string }
-  /** The client and its redirect URI are known good, but the request is wrong: the browser goes back to the client with an error. */
+  /** The client and its redirect URI are known good, but the request is wrong: the client is told (`errorBack`). */
   | { kind: 'redirect_error'; redirectUri: string; state: string | null; error: string; description: string }
   | { kind: 'ok'; client: Client; params: AuthParams }
 
@@ -266,6 +269,32 @@ const withParams = (redirectUri: string, params: Record<string, string | null>) 
   return url
 }
 
+/** Whether a registered redirect URI is on the person's own machine: http on the loopback or an app's own scheme. `parseRedirectUri` lets in nothing else but https. */
+const onOwnMachine = (redirectUri: string) => new URL(redirectUri).protocol !== 'https:'
+
+/**
+ * An authorization request that is wrong, from a client whose redirect URI is registered: the app is told (RFC 6749
+ * 4.1.2.1), but the browser is not forwarded to a website by itself. Nobody has pressed anything at this point, and a
+ * client is a row anyone can make, so a forward here would let any link to splown.com land on a site of the sender's
+ * choosing (RFC 9700 4.11.2). An app on the person's own machine gets the forward, as before; a website gets a page
+ * that names the host, and a link the person may follow.
+ */
+function errorBack(c: AppContext, check: { redirectUri: string; state: string | null; error: string; description: string }) {
+  const target = withParams(check.redirectUri, { error: check.error, error_description: check.description, state: check.state })
+  if (onOwnMachine(check.redirectUri)) return sendBack(c, target, 'the app')
+  const host = hostOf(check.redirectUri)
+  return page(
+    c,
+    'Cannot connect',
+    html`<h1>This app's request cannot be used</h1>
+<p class="lede">An app sent you here to connect to splown, but splown cannot use what it asked for. Nothing was connected.</p>
+<p>The app asked for your browser to go back to <b>${host}</b>. If that is the app you were using, you can go back and it will be told. If you did not expect this, close this page.</p>
+<p class="meta">What was wrong: ${check.description}</p>
+<p class="actions"><a class="btn secondary" href="${target.toString()}" rel="noreferrer nofollow">Go back to ${host}</a><a href="/">Back to splown</a></p>`,
+    400,
+  )
+}
+
 const fatalPage = (c: AppContext, message: string) => page(c, 'Cannot connect', html`<h1>This app cannot connect</h1><p class="lede">${message}</p><p><a href="/">Back to splown</a></p>`, 400)
 
 const signInPage = (c: AppContext, client: Client, next: string) =>
@@ -317,7 +346,7 @@ oauth.get('/oauth/authorize', guarded(async (c) => {
   const q = c.req.query()
   const check = await checkAuthRequest(c, (name) => q[name])
   if (check.kind === 'fatal') return fatalPage(c, check.message)
-  if (check.kind === 'redirect_error') return sendBack(c, withParams(check.redirectUri, { error: check.error, error_description: check.description, state: check.state }), 'the app')
+  if (check.kind === 'redirect_error') return errorBack(c, check)
   const { client, params } = check
   const who = await signedIn(c)
   if (!who) return signInPage(c, client, authPath(client, params))
@@ -329,7 +358,7 @@ oauth.post('/oauth/authorize', guarded((c) =>
     const form = await readForm(c, SIZES.smallBody)
     const check = await checkAuthRequest(c, (name) => form.get(name))
     if (check.kind === 'fatal') return fatalPage(c, check.message)
-    if (check.kind === 'redirect_error') return sendBack(c, withParams(check.redirectUri, { error: check.error, error_description: check.description, state: check.state }), 'the app')
+    if (check.kind === 'redirect_error') return errorBack(c, check)
     const { client, params } = check
     if (form.get('decision') !== 'allow') {
       return sendBack(c, withParams(params.redirectUri, { error: 'access_denied', error_description: 'The person pressed Deny.', state: params.state }), client.name)

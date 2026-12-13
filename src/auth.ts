@@ -26,6 +26,7 @@ import { ApiError } from './errors'
 import { sweep } from './limits'
 import { claimMail, loginMail, parseEmail, sendMail, signupMail, SIGNIN_MINUTES } from './mail'
 import { html, Raw } from './html'
+import { MAX_ENDPOINT, removeEndpoint } from './push'
 import { assertOwnForm, countSend, edgeLimit, mailLimit, originsFor, peekCeiling, readForm, type AppContext } from './request'
 import { asViewer, goto, guarded, later, privatePage, sessionCookie, sessionToken, shell, signedIn } from './session'
 import { SIZES, parseSignup } from './validate'
@@ -131,8 +132,14 @@ auth.post('/login', guarded(async (c) => {
     await later(c, async () => {
       const origin = originsFor(c).app
       if (known) {
-        const link = `${origin}/signin/${await createSignInLink(db, { email, purpose: 'login', next }, now)}`
-        if (await sendMail(c.env, email, loginMail(origin, link))) await countSend(c, 'mailLogin')
+        // One person's sign-in mail has a daily budget of its own (`mailLoginTo`), so a few accounts cannot spend everyone's.
+        if (await peekCeiling(c, 'mailLoginTo', email)) {
+          const link = `${origin}/signin/${await createSignInLink(db, { email, purpose: 'login', next }, now)}`
+          if (await sendMail(c.env, email, loginMail(origin, link))) {
+            await countSend(c, 'mailLogin')
+            await countSend(c, 'mailLoginTo', email)
+          }
+        }
       } else if (await peekCeiling(c, 'mailSignup')) {
         const link = `${origin}/signin/${await createSignInLink(db, { email, purpose: 'signup', next }, now)}`
         if (await sendMail(c.env, email, signupMail(origin, link))) await countSend(c, 'mailSignup')
@@ -227,9 +234,23 @@ auth.post('/signin/:token', guarded(async (c) => {
   return goto(outcome.next ?? `/me?done=${outcome.kind}`, sessionCookie(c, session.token, session.maxAgeSeconds))
 }))
 
+/**
+ * Signing out also takes this browser off the person's devices (src/push.ts): /app.js puts the browser's push address
+ * in the form (`push_endpoint`), and the row goes with the session. Otherwise the browser would keep showing this
+ * person's notifications to whoever uses it next. Only a device of the person signing out can be named, and a form
+ * without the field (no script, no subscription) signs out as before.
+ */
 auth.post('/logout', guarded(async (c) => {
   assertOwnForm(c)
   const token = sessionToken(c)
-  if (token) await deleteSession(c.env.DB, token)
+  if (token) {
+    const form = await readForm(c, SIZES.smallBody).catch(() => null)
+    const endpoint = form?.get('push_endpoint') ?? ''
+    if (endpoint !== '' && endpoint.length <= MAX_ENDPOINT) {
+      const who = await signedIn(c)
+      if (who) await removeEndpoint(c.env.DB, who.id, endpoint)
+    }
+    await deleteSession(c.env.DB, token)
+  }
   return goto('/', sessionCookie(c, '', 0))
 }))

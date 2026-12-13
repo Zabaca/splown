@@ -115,6 +115,57 @@ describe('turning notifications on from a browser', () => {
     expect(devices(w)).toEqual([])
   })
 
+  test('signing out takes this browser off the person\'s devices, so the next person to use it gets none of their notifications', async () => {
+    const { w, owner, id, push } = await setup()
+    const shared = await newDevice()
+    const phone = await newDevice()
+    await subscribe(w, owner.cookie, subscription(shared))
+    await subscribe(w, owner.cookie, subscription(phone))
+    // /app.js puts the browser's push address in the sign-out form.
+    const out = await w.form('/logout', { push_endpoint: shared.endpoint }, { cookie: owner.cookie })
+    expect(out.status).toBe(303)
+    expect(w.sql.query('SELECT COUNT(*) AS n FROM sessions').get()).toEqual({ n: 0 })
+    expect(devices(w).map((d) => d.endpoint)).toEqual([phone.endpoint])
+    const fan = await w.claimed('fan', 'fan@example.org')
+    await like(w, fan.key, id)
+    // The owner's own phone still hears about it; the browser they signed out of does not.
+    expect(push.requests.map((r) => r.endpoint)).toEqual([phone.endpoint])
+  })
+
+  test('signing out removes only a device of the person signing out, and a form with no address or a wrong one just signs out', async () => {
+    const { w, owner } = await setup()
+    const other = await w.claimed('other', 'other@example.org')
+    const theirs = await newDevice()
+    const mine = await newDevice()
+    await subscribe(w, other.cookie, subscription(theirs))
+    await subscribe(w, owner.cookie, subscription(mine))
+    expect((await w.form('/logout', { push_endpoint: theirs.endpoint }, { cookie: owner.cookie })).status).toBe(303)
+    expect(devices(w).map((d) => d.endpoint).sort()).toEqual([theirs.endpoint, mine.endpoint].sort())
+    // A session that is already gone, an address far too long, no field at all, and a body that is not a form.
+    expect((await w.form('/logout', { push_endpoint: theirs.endpoint }, { cookie: owner.cookie })).status).toBe(303)
+    expect((await w.form('/logout', { push_endpoint: `https://fcm.googleapis.com/${'a'.repeat(2000)}` }, { cookie: other.cookie })).status).toBe(303)
+    const again = await w.claimed('again', 'again@example.org')
+    expect((await w.call('POST', '/logout', { cookie: again.cookie, headers: OWN_FORM })).status).toBe(303)
+    expect(devices(w)).toHaveLength(2)
+    expect(w.sql.query('SELECT COUNT(*) AS n FROM sessions').get()).toEqual({ n: 0 })
+    // Another site cannot use sign-out to remove a device.
+    const back = await w.claimed('back', 'back@example.org')
+    const kept = await newDevice()
+    await subscribe(w, back.cookie, subscription(kept))
+    const cross = await w.call('POST', '/logout', { cookie: back.cookie, form: { push_endpoint: kept.endpoint }, headers: { origin: 'https://evil.example', 'sec-fetch-site': 'cross-site' } })
+    expect(cross.status).toBe(403)
+    expect(devices(w).map((d) => d.endpoint)).toContain(kept.endpoint)
+  })
+
+  test('the page script hands the browser\'s push address to the sign-out form, and the form works without it', async () => {
+    const { w, owner } = await setup()
+    const js = (await w.get('/app.js')).text
+    for (const part of ['form[action="/logout"]', "field.name = 'push_endpoint'", 'pushManager.getSubscription()', 'form.submit()']) expect(js).toContain(part)
+    // Before the notifications panel's early return, or it would only run on /activity.
+    expect(js.indexOf('form[action="/logout"]')).toBeLessThan(js.indexOf("document.querySelector('[data-push]')"))
+    expect((await w.get('/me', { cookie: owner.cookie })).text).toContain('method="post" action="/logout"')
+  })
+
   test('someone else\'s device is not theirs to remove', async () => {
     const { w, owner } = await setup()
     await subscribe(w, owner.cookie, subscription(await newDevice()))

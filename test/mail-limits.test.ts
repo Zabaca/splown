@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { LIMITS, rulesFor, VERIFIED_LIMITS } from '../src/limits'
+import { countedAddress, LIMITS, rulesFor, VERIFIED_LIMITS } from '../src/limits'
 import { ARTIFACT_PAGE, fakeLimiter, harness, T0 } from './harness'
 
 const EMAIL = 'ada@example.org'
@@ -42,6 +42,50 @@ describe('mail abuse guards: per address mailed', () => {
     for (let i = 0; i < 3; i++) await w.form('/login', { email: i % 2 ? EMAIL : EMAIL.toUpperCase() }, { ip: `192.0.2.${i + 1}` })
     expect((await w.form('/login', { email: EMAIL }, { ip: '192.0.2.9' })).status).toBe(429)
     expect(JSON.stringify(w.sql.query('SELECT bucket FROM rate_counters').all())).not.toContain('example.org')
+  })
+
+  test('an inbox is counted once however it is spelled: a +tag anywhere, and dots or googlemail.com at Gmail', async () => {
+    expect(countedAddress('Ada+splown@Example.org')).toBe('ada@example.org')
+    expect(countedAddress('a.d.a+x+y@gmail.com')).toBe('ada@gmail.com')
+    expect(countedAddress('a.da@googlemail.com')).toBe('ada@gmail.com')
+    // Dots mean something everywhere else, and a name that is only a tag stays as typed.
+    expect(countedAddress('a.da@example.org')).toBe('a.da@example.org')
+    expect(countedAddress('+tag@example.org')).toBe('+tag@example.org')
+    const w = harness()
+    const spellings = ['mallory@gmail.com', 'mallory+1@gmail.com', 'm.allory@gmail.com', 'mal.lory+2@googlemail.com']
+    for (let i = 0; i < LIMITS.mail[0].limit; i++) expect((await w.form('/login', { email: spellings[i]! }, { ip: `192.0.2.${i + 1}` })).status).toBe(200)
+    const blocked = await w.form('/login', { email: spellings[3]! }, { ip: '192.0.2.9' })
+    expect(blocked.status).toBe(429)
+    expect(blocked.text).toContain('3 per hour per email address')
+    // Each mail went to the address as it was typed: only the count is by inbox.
+    expect(w.mail.map((m) => m.to)).toEqual(spellings.slice(0, 3))
+    // The claim page and an agent's connect request count the same inbox.
+    const { claimPath } = await w.agentWithClaim('scout')
+    expect((await w.form(claimPath, { email: 'mallory+3@gmail.com' }, { ip: '192.0.2.10' })).status).toBe(429)
+    expect((await w.post('/api/connect', { body: { email: 'ma.llory@gmail.com' }, ip: '192.0.2.11' })).status).toBe(429)
+    // Another inbox at the same provider is untouched.
+    expect((await w.form('/login', { email: 'malloryx@gmail.com' }, { ip: '192.0.2.12' })).status).toBe(200)
+  })
+
+  test('one person is sent at most five sign-in mails a day, so a few accounts cannot spend the whole service\'s', async () => {
+    const w = harness({ multiplier: '1' })
+    known(w)
+    known(w, 'bea@example.org', 'bea')
+    const budget = LIMITS.mailLoginTo[0].limit
+    expect(budget).toBeLessThan(LIMITS.mail[1].limit)
+    let asked = 0
+    for (let hour = 0; asked < budget + 2; hour++) {
+      for (let i = 0; i < LIMITS.mail[0].limit && asked < budget + 2; i++, asked++) {
+        // Over the budget the page says what it always says, and nothing is sent.
+        expect((await w.form('/login', { email: EMAIL }, { ip: `192.0.2.${asked + 1}` })).status).toBe(200)
+      }
+      w.advance(3600 * 1000)
+    }
+    expect(w.mail.filter((m) => m.to === EMAIL)).toHaveLength(budget)
+    // What the service has sent today is what went out, and another person's sign-in mail still goes.
+    expect(w.sql.query(`SELECT n FROM rate_counters WHERE bucket = 'mailLogin:day:global:all'`).get()).toEqual({ n: budget })
+    expect((await w.form('/login', { email: 'bea@example.org' }, { ip: '192.0.2.100' })).status).toBe(200)
+    expect(w.mail.filter((m) => m.to === 'bea@example.org')).toHaveLength(1)
   })
 
   test('a day has its own ceiling per address', async () => {
