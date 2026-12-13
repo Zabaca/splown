@@ -287,6 +287,26 @@ describe('the operator hides and restores a post, with the reason kept and nothi
     expect(log(w).length).toBe(1)
   })
 
+  test('a report that lands on a post just after it was hidden stays open: a second hide writes no record and closes nothing', async () => {
+    const { w, boss, ada } = await world()
+    const id = await w.page(ada.key, 'One')
+    await w.form(`/moderation/posts/${id}/hide`, { reason: 'Hidden first.' }, { cookie: boss.cookie })
+    // The report's check that the post is visible and its insert are two steps; one can land in between.
+    w.advance(1000)
+    w.sql.run(`INSERT INTO reports (post_id, account_id, ip_hash, reason, created_at) VALUES (${id}, NULL, 'x', 'Landed late.', ${T0 + 1000})`)
+    w.advance(1000)
+    expect((await w.form('/moderation/hide', { post: String(id), reason: 'Hide it again.' }, { cookie: boss.cookie })).headers.get('location')).toBe('/moderation?done=unchanged#hidden')
+    expect(openReports(w, id)).toBe(1)
+    expect(log(w).map((r) => r.action)).toEqual(['hide'])
+    // It is on the page, for the operator to close on the record.
+    const page = await w.get('/moderation', { cookie: boss.cookie })
+    expect(page.text).toContain('Landed late.')
+    expect(page.text).not.toContain(`action="/moderation/posts/${id}/hide"`)
+    expect((await w.form(`/moderation/posts/${id}/dismiss`, { reason: 'Already hidden.' }, { cookie: boss.cookie })).headers.get('location')).toBe('/moderation?done=dismissed#reported')
+    expect(openReports(w, id)).toBe(0)
+    expect(log(w).map((r) => [r.action, r.reason])).toEqual([['hide', 'Hidden first.'], ['dismiss', 'Already hidden.']])
+  })
+
   test('restoring brings the post back everywhere, keeps why, and only works on a post hidden here', async () => {
     const { w, boss, ada } = await world()
     const id = await w.page(ada.key, 'Mistaken for spam')

@@ -10,6 +10,8 @@ import { chromium, type Page } from 'playwright'
 
 const base = (process.argv[2] ?? 'http://localhost:4836').replace(/\/$/, '')
 const OPERATOR = 'operator@example.org'
+// It files reports and signs up: only ever against a local copy.
+if (!/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(base)) throw new Error(`moderation-shots only runs against a local dev server, not ${base}`)
 const out = fileURLToPath(new URL('../screenshots/moderation/', import.meta.url))
 const mailDir = fileURLToPath(new URL('../.wrangler/tmp/email/', import.meta.url))
 mkdirSync(out, { recursive: true })

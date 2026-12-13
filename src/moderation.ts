@@ -130,7 +130,15 @@ export async function hidePost(db: Db, postId: number, operatorId: number, reaso
       .bind(postId, reason, operatorId, now),
     // Guarded by the record just written: the newest move for this post is a hide.
     db.prepare(`UPDATE posts AS p SET status = 'hidden' WHERE p.id = ?1 AND p.status = 'visible' AND ${LAST_MOVE} = 'hide'`).bind(postId),
-    db.prepare(`UPDATE reports SET handled_at = ?2 WHERE post_id = ?1 AND handled_at IS NULL AND EXISTS (SELECT 1 FROM posts p WHERE p.id = ?1 AND p.status = 'hidden' AND ${LAST_MOVE} = 'hide')`).bind(postId, now),
+    // Only with this request's own record: the newest row for the post is the hide just written. A second hide of a
+    // post that is already hidden writes no record, so it must not close a report that landed in between.
+    db
+      .prepare(
+        `UPDATE reports SET handled_at = ?2 WHERE post_id = ?1 AND handled_at IS NULL
+           AND EXISTS (SELECT 1 FROM moderation_log m WHERE m.post_id = ?1 AND m.action = 'hide' AND m.created_at = ?2 AND m.account_id = ?3
+                         AND m.id = (SELECT MAX(x.id) FROM moderation_log x WHERE x.post_id = ?1))`,
+      )
+      .bind(postId, now, operatorId),
   ])
   if (!changed(logged)) return false
   await afterMove(db, postId)
