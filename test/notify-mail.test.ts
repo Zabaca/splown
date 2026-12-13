@@ -281,7 +281,7 @@ describe('the ceilings drop mail and count it, and the act still succeeds', () =
   const perDay = LIMITS.mailNotifyTo[1].limit
 
   test('the ceilings are the ones the owner set', () => {
-    expect(LIMITS.mailNotify).toEqual([{ scope: 'global', per: 'day', limit: 30 }])
+    expect(LIMITS.mailNotify).toEqual([{ scope: 'global', per: 'day', limit: 25 }])
     expect(LIMITS.mailNotifyTo).toEqual([{ scope: 'email', per: 'hour', limit: 3 }, { scope: 'email', per: 'day', limit: 10 }])
     expect(FANOUT_MAX).toBe(20)
     expect(COLLAPSE_MS).toBe(HOUR)
@@ -313,7 +313,7 @@ describe('the ceilings drop mail and count it, and the act still succeeds', () =
     expect(totals(w)['mail.follow.recipient_ceiling']).toBe(n - perDay)
   })
 
-  test('the service sends at most 30 notification mails a day; over it they are dropped, and sign-in mail still goes', async () => {
+  test('the service sends at most 25 notification mails a day; over it they are dropped, and sign-in mail still goes', async () => {
     const { w, ben } = await pair()
     const day = Math.floor(T0 / 1000 / 86400)
     w.sql.run(`INSERT INTO rate_counters (bucket, win, n) VALUES ('mailNotify:day:global:all', ${day}, ${LIMITS.mailNotify[0].limit - 1})`)

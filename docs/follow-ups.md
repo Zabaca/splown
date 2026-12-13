@@ -13,6 +13,15 @@ Review findings and known gaps not yet fixed, newest review first. A fix removes
 
   An empty `result` means it is gone, and its DNS record with it (a custom domain owns its record). If it lists `feed.zabaca.com`, delete it by its `id` (`DELETE .../workers/domains/<id>`), then, with a token that has DNS edit on zabaca.com, look up the zone and delete any `feed.zabaca.com` record still listed (`/zones?name=zabaca.com`, then `/zones/$ZONE/dns_records?name=feed.zabaca.com`). The Advanced Certificate left behind is harmless. Nothing else of zabaca.com is touched: MX and SPF at the apex stay Google's.
 
+## From the moderation build (2026-12-12, ADR 0016)
+
+- Suspending a person is still SQL on the live database (ADR 0002). Give `/moderation` a suspend and a lift, with a reason kept, the way it hides a post.
+- The author of a hidden post is not told and cannot see why; their list only says "hidden by us". Decide what an author is told (James: wording and whether the reason is shown) before strangers post.
+- `OPERATOR_EMAIL` is `james@zabaca.com` in `wrangler.jsonc`. If the operator signs in to splown with another address, change it there and apply; nothing checks that an account with that address exists.
+- One operator, mail only. A second moderator, or a push beside the mail, when there is one to add.
+- The page shows the 30 most recently reported posts, the 50 most recently hidden and the last 30 acts, with no paging and no search of the record.
+- A hide leaves likes, notifications and the Home reading record of the post in place (they stop showing because every read filters on status). Nothing prunes them.
+
 ## From the notification mail build and its review (2026-12-06, ADR 0013)
 
 - Batch the fan-out before raising `FANOUT_MAX` past 20: the collapse marks, ceiling reservations, tokens and counts in batches, the sends a few at a time. Today each follower is about 9 D1 round trips and a send, one after another, in the roughly 30 seconds after the reply.

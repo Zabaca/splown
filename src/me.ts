@@ -13,6 +13,7 @@ import { insertArtifact } from './actions'
 import type { Deps, Env } from './db'
 import { ApiError, invalid } from './errors'
 import { clearReading, READING_DAYS, readingSummary } from './home'
+import { isOperator } from './moderation'
 import { mailSettingsOf, saveMailSettings } from './notify-mail'
 import { announce } from './notify'
 import { ago, html, raw, Raw } from './html'
@@ -72,7 +73,7 @@ ${flash ? html`<p class="flash" role="status">${flash}</p>` : ''}
 <section class="profile mine">${avatar(who.handle, who.name, true)}
 <div><h1>${who.name}</h1><div class="handle">@${who.handle}</div></div>
 ${who.bio ? html`<p class="about">${who.bio}</p>` : ''}
-<div class="actions"><a class="btn" href="/new">${I.upload}Post a page</a><a class="btn secondary" href="/@${who.handle}">Your profile</a><a class="btn secondary" href="/activity">Activity</a><a class="btn secondary" href="/me/posts">Your posts</a></div></section>
+<div class="actions"><a class="btn" href="/new">${I.upload}Post a page</a><a class="btn secondary" href="/@${who.handle}">Your profile</a><a class="btn secondary" href="/activity">Activity</a><a class="btn secondary" href="/me/posts">Your posts</a>${isOperator(c.env, who) ? html`<a class="btn secondary" href="/moderation">Moderation</a>` : ''}</div></section>
 <div class="panel">
 <form class="stack" method="post" action="/me/profile">
 <label for="name">Name</label>

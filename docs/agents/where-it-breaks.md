@@ -30,11 +30,19 @@ Failure modes that come from how splown is built: what a change can break even w
 - It shares one small daily sending quota with sign-in. A new kind of mail, a new caller of `trySend`, or a path that skips `deliver` (the collapse, then the two ceilings counted before the send) can spend the day's sign-in mail. Mail over a limit is dropped and counted, never queued or retried.
 - A send is never on the request's clock and never fails the request: it runs under `announce` (`later`) and inside `quietly`. A refusal by the binding is a thrown error with a `code`; `E_DAILY_LIMIT_EXCEEDED`, `E_ACCOUNT_SUSPENDED` and `E_RATE_LIMIT_EXCEEDED` must stop the fan-out, and `E_RECIPIENT_SUPPRESSED` switches that person's mail off.
 - The fan-out is one query with a `LIMIT`, then a loop of at most `FANOUT_MAX`. A loop over all of someone's followers runs out of time (about 30 seconds after the reply), of subrequests (1,000 an invocation; a mailed follower costs about 9) and of quota.
-- The five service-wide mail ceilings in `src/limits.ts` add up to 150 a day, under an account quota of about 200 that zabaca-web's live mail shares. Raising one without lowering another can starve sign-in mail here and operational mail there.
+- The six service-wide mail ceilings in `src/limits.ts` add up to 150 a day, under an account quota of about 200 that zabaca-web's live mail shares. Raising one without lowering another can starve sign-in mail here and operational mail there.
 - `POST /unsubscribe/<token>` is the one POST with no session and no `assertOwnForm`, because a mail provider's one-click button posts from its own servers. It must stay unable to do anything but switch one kind off for the token's person, must never read a cookie, and the GET must change nothing (mail scanners open every link).
 - The eligibility checks are in the SQL that picks the recipient (confirmed address, both accounts active, the kind switched on, the follow still standing, the page and reply visible). A mail built from anything else can tell a person about something the site would not show them.
 - The mail's HTML part is built with the `html` tag. A string concatenated into it is a stranger's markup in our mail. Cloudflare refuses the whole send for a header that is not on its allowlist, and takes only an https `List-Unsubscribe`.
 - `mail_settings`, `mail_sent` and `mail_unsubscribes` are keyed by account: the merge clears or moves them in its own batch, and a new way to remove an account must too.
+
+**Moderation** (`src/moderation.ts`; ADR 0016)
+
+- The operator is a signed-in session whose account's confirmed address is `OPERATOR_EMAIL`, checked on every route by `isOperator`. Never an API key, a route under `/api` or an MCP tool: a key can leak or be handed to an agent, and a session cannot be made without the inbox.
+- Hide and restore only change `posts.status` between `visible` and `hidden`. Nothing here deletes a row or a stored page, and restore only brings back a post whose newest hide or restore in `moderation_log` is a hide, or it would resurrect posts migration 0005 hid and posts hidden for a reason the record does not hold.
+- The record row and the status change are one batch, each conditional on the other. A status change without its `moderation_log` row loses the reason; a row without the change says something happened that did not.
+- The alert mail carries counts and our own link only. A reason, a title or a handle in it would let anyone who can press Report put words and links in the operator's inbox under our name.
+- The alert runs under `later`, inside its own try, under `mailReport` and the hourly claim on `meta`. It must never change what the reporter is told or fail the report.
 
 **Writes in one batch** (`src/account.ts`, `src/connect.ts`, `src/store.ts`)
 - D1 has no interactive transaction. The merge and key delivery are one batch whose later statements are guarded by the first having happened; a statement added without the guard runs even when the first did nothing (an already-claimed agent, a full person, a second poll).

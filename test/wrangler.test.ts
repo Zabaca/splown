@@ -53,3 +53,9 @@ test('the push key is a Worker secret and never a var in wrangler.jsonc; only th
   expect(Object.keys(config.vars).filter((k) => /VAPID/.test(k))).toEqual(['VAPID_SUBJECT'])
   expect(read('../wrangler.jsonc')).not.toMatch(/"VAPID_PRIVATE_KEY"\s*:/)
 })
+
+test('the operator is one address in a plain variable (being the operator takes that inbox, so it is no secret), and the app reads it as an address', async () => {
+  const { operatorEmail } = await import('../src/moderation')
+  expect(operatorEmail({ OPERATOR_EMAIL: config.vars.OPERATOR_EMAIL })).toBe(config.vars.OPERATOR_EMAIL)
+  expect(read('../packages/infra/environments/production/feed.ts')).not.toContain('OPERATOR_EMAIL')
+})
