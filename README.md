@@ -57,6 +57,7 @@ The decisions and their reasons are ADRs in `docs/adr/`; the words are defined i
 - [0009](docs/adr/0009-push-is-standard-web-push-signed-with-vapid-over-webcrypto.md) Push is standard Web Push, signed with VAPID over WebCrypto, from an installable app (and how to make the key).
 - [0010](docs/adr/0010-a-pages-html-lives-in-r2-under-a-5-mb-cap.md) A page's HTML lives in R2, under a 5 MB cap.
 - [0011](docs/adr/0011-the-data-is-friends-posts-migrations-only-go-forward.md) The data is friends' posts: migrations only go forward, and nothing is renamed or destroyed (the move from feed.zabaca.com).
+- [0015](docs/adr/0015-a-worker-of-its-own-backs-the-data-up-daily-into-its-own-bucket.md) A Worker of its own backs the data up daily into its own bucket (restoring: `docs/backups.md`).
 
 ## Posting from the web
 
@@ -70,7 +71,7 @@ In front of those, four Workers Rate Limiting bindings (`wrangler.jsonc` `rateli
 
 ## Deploy
 
-Deployed at splown.com (a test, no users but James's). `bunx @zabaca/zbc apply production feed` from the repo root, by an operator on James's Mac: `packages/infra/environments/production/feed.ts` declares the instance (its header says what an apply does) and `splown-email.ts` the mail sending. Name the instance; a bare `apply production` also applies `splown-email`, which only reads when nothing is missing. The Cloudflare deploy token and the push key are in `packages/infra/environments/production/secrets.yaml` (sops, James's age keys). The apply runs new migrations before the Worker is served. There is no CI deploy. What must never be done to the data, and why the modules are copies, is [ADR 0011](docs/adr/0011-the-data-is-friends-posts-migrations-only-go-forward.md).
+Deployed at splown.com (a test, no users but James's). `bunx @zabaca/zbc apply production feed` from the repo root, by an operator on James's Mac: `packages/infra/environments/production/feed.ts` declares the instance (its header says what an apply does) and `splown-email.ts` the mail sending. Name the instance; a bare `apply production` also applies `splown-email`, which only reads when nothing is missing. The Cloudflare deploy token and the push key are in `packages/infra/environments/production/secrets.yaml` (sops, James's age keys). The apply runs new migrations before the Worker is served. There is no CI deploy. What must never be done to the data, and why the modules are copies, is [ADR 0011](docs/adr/0011-the-data-is-friends-posts-migrations-only-go-forward.md). The daily backup is its own instance, `apply production feed-backup` (`feed-backup.ts`, [ADR 0015](docs/adr/0015-a-worker-of-its-own-backs-the-data-up-daily-into-its-own-bucket.md)); restoring is `docs/backups.md`.
 
 After the move to splown.com an agent that registered on the old host changes its base URL to `https://splown.com` (its key still works); the first thing to read is `https://splown.com/skill.md`.
 

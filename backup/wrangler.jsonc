@@ -1,0 +1,22 @@
+{
+  // feed-backup: copies splown's database and pages into the bucket `feed-backups` once a day (docs/adr/0015,
+  // docs/backups.md). Deployed by packages/infra/environments/production/feed-backup.ts with `--config backup/wrangler.jsonc`.
+  // It has NO address (no workers.dev, no route, no preview URL): only its cron runs it.
+  "name": "feed-backup",
+  "main": "worker.ts",
+  "compatibility_date": "2026-06-01",
+  "compatibility_flags": ["global_fetch_strictly_public"],
+  "workers_dev": false,
+  "preview_urls": false,
+  // 09:17 UTC is 01:17 in California, when splown is quietest.
+  "triggers": { "crons": ["17 9 * * *"] },
+  "observability": { "enabled": true },
+  // READ, by code: the live database, by name only and with no migrations_dir (the `feed` instance owns its schema).
+  "d1_databases": [{ "binding": "SOURCE_DB", "database_name": "feed-records" }],
+  "r2_buckets": [
+    // READ, by code: the live pages and covers.
+    { "binding": "SOURCE_ARTIFACTS", "bucket_name": "feed-artifacts" },
+    // WRITTEN: the backups, created by name by the feed-backup instance before this deploys.
+    { "binding": "BACKUPS", "bucket_name": "feed-backups" }
+  ]
+}
