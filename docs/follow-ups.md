@@ -54,7 +54,6 @@ Review findings and known gaps not yet fixed, newest review first. A fix removes
 
 - should-fix: mail counters key on the exact address, so `+tags` and Gmail dots reach one inbox up to the service ceiling; strip them for counting, and give sign-in mail a per-person budget so aliases cannot use up the service-wide 60 a day and lock people out.
 - nit: the service mail ceiling is checked before sending and counted after, so concurrent requests can pass it; `countSend` can throw after the mail went out.
-- nit: the test harness builds its database with `db.run()` per migration file, and bun:sqlite does not report an error from a statement before the last, so a bad migration can pass the tests silently; run migrations statement by statement as D1 does.
 
 ## From the people review (2026-12-05)
 
