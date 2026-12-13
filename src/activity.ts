@@ -16,7 +16,7 @@ import { ago, html, raw, Raw } from './html'
 import { I, layout } from './layout'
 import { listNotices, markRead, type NoticeRow } from './notify'
 import { paging } from './posts'
-import { addDevice, checkDevice, devicesOf, labelFor, MAX_DEVICES, removeDevice, removeEndpoint, saveSettings, sendTest, settingsOf, vapidKeyOf, type DeviceRow } from './push'
+import { addDevice, checkDevice, devicesOf, labelFor, MAX_DEVICES, MAX_ENDPOINT, removeDevice, removeEndpoint, saveSettings, sendTest, settingsOf, vapidKeyOf, type DeviceRow } from './push'
 import { assertOwnForm, limit, personActor, readForm, readJson, type AppContext } from './request'
 import { sha256Hex } from './crypto'
 import { act, asViewer, button, goto, guarded, privatePage, signedIn, toLogin } from './session'
@@ -193,7 +193,7 @@ activity.post('/activity/push', (c) =>
 activity.post('/activity/push/off', (c) =>
   jsonAct(c, async (who) => {
     const body = await readJson(c, SIZES.smallBody)
-    if (typeof body.endpoint !== 'string' || body.endpoint.length > 1024) throw invalid('endpoint', 'must be the address of the subscription to remove.', 'Send the endpoint of this browser\'s subscription.')
+    if (typeof body.endpoint !== 'string' || body.endpoint.length > MAX_ENDPOINT) throw invalid('endpoint', 'must be the address of the subscription to remove.', 'Send the endpoint of this browser\'s subscription.')
     await removeEndpoint(c.env.DB, who.id, body.endpoint)
     return {}
   }),

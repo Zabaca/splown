@@ -139,9 +139,9 @@ function payload(event) {
   return { title: 'splown', body: 'Something happened.', tag: 'splown', path: '/activity' }
 }
 
-// A path on this site: one slash, never a protocol-relative or absolute address.
+// A path on this site: one slash, never a protocol-relative or absolute address (a browser reads a backslash there as a slash).
 function safePath(path) {
-  return typeof path === 'string' && path.charAt(0) === '/' && path.charAt(1) !== '/' ? path : '/activity'
+  return typeof path === 'string' && path.charAt(0) === '/' && path.charAt(1) !== '/' && path.charAt(1) !== '\\' ? path : '/activity'
 }
 
 self.addEventListener('push', function (event) {
@@ -194,7 +194,7 @@ self.addEventListener('pushsubscriptionchange', function (event) {
 
 // ---- The page script ------------------------------------------------------------------------------------------------
 
-export const APP_JS = String.raw`// splown's page script: registers the service worker, closes the first-visit splash in place, runs the menu drawer, and runs the "Turn on notifications" button on /activity.
+export const APP_JS = String.raw`// splown's page script: registers the service worker, closes the first-visit splash in place, runs the menu drawer, hands this browser's push address to the sign-out form, and runs the "Turn on notifications" button on /activity.
 ;(function () {
   'use strict'
   if ('serviceWorker' in navigator) {
@@ -297,6 +297,39 @@ export const APP_JS = String.raw`// splown's page script: registers the service 
     window.addEventListener('pageshow', function (event) { if (event.persisted && isOpen()) closeMenu(false) })
   }
   initMenu()
+
+  // Signing out (src/auth.ts, /logout): this browser's push address goes with the form, so the server takes this
+  // browser off the person's devices and the next person to use it does not get their notifications. With no script
+  // or no subscription the form posts as it is; if the browser does not answer in a moment, it posts without the address.
+  Array.prototype.forEach.call(document.querySelectorAll('form[action="/logout"]'), function (form) {
+    var sent = false
+    form.addEventListener('submit', function (event) {
+      if (sent || !('serviceWorker' in navigator) || !('PushManager' in window)) return
+      event.preventDefault()
+      var go = function () {
+        if (sent) return
+        sent = true
+        form.submit()
+      }
+      var timer = setTimeout(go, 1500)
+      navigator.serviceWorker
+        .getRegistration('/')
+        .then(function (reg) { return reg ? reg.pushManager.getSubscription() : null })
+        .then(function (sub) {
+          if (!sub || sent) return
+          var field = document.createElement('input')
+          field.type = 'hidden'
+          field.name = 'push_endpoint'
+          field.value = sub.endpoint
+          form.appendChild(field)
+        })
+        .catch(function () {})
+        .then(function () {
+          clearTimeout(timer)
+          go()
+        })
+    })
+  })
 
   var box = document.querySelector('[data-push]')
   if (!box) return

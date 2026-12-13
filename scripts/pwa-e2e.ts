@@ -3,6 +3,7 @@
 //   - Chrome's own installability check on the manifest (no errors), the service worker takes control, and a sign-in
 //     with the worker in the way still sets the session cookie;
 //   - offline: a navigation with the network cut shows the offline page;
+//   - signing out with notifications on takes the browser off the person's devices;
 //   - a person turns notifications on from /activity (the real button and /app.js; only `pushManager.subscribe` is a
 //     stand-in, because a Chromium with no Google keys cannot reach Google's push service), another person likes, replies
 //     and follows, the Worker encrypts and POSTs to a stand-in push service on this machine, this script decrypts the body
@@ -245,6 +246,25 @@ await page.waitForSelector('[data-push-off]:not([hidden])')
 await page.click('[data-push-off]')
 await page.waitForFunction(() => document.querySelector('[data-push-status]')?.textContent?.includes('off for this device'), undefined, { timeout: 8000 }).catch(async (e) => { console.log('STATUS:', await page.textContent('[data-push-status]'), await page.evaluate(() => Notification.permission + ' ' + !!navigator.serviceWorker.controller)); throw e })
 check((await page.locator('.devices li').count()) === 0, 'turning it off removed the device')
+
+// 7b. Signing out takes this browser off her devices (the real Sign out button and /app.js), and the browser keeps its subscription.
+await page.click('[data-push-on]')
+await page.waitForFunction(() => document.querySelector('[data-push-status]')?.textContent?.includes('on for this device'), undefined, { timeout: 15000 })
+await page.goto(`${base}/me`)
+await page.click('form[action="/logout"] button')
+await page.waitForURL(`${base}/`)
+check(!(await ada.cookies(base)).some((c) => /session/.test(c.name)), 'the Sign out button, with /app.js in the way, still signs out')
+await page.goto(`${base}/login`)
+await page.fill('input[name=email]', email)
+await page.click('button[type=submit]')
+await page.waitForTimeout(1500)
+await page.goto(await newestLink())
+await page.click('form[action^="/signin/"] button')
+await page.waitForURL('**/me*')
+await page.goto(`${base}/activity`)
+await page.waitForFunction(() => document.querySelector('[data-push-status]')?.textContent?.includes('off for this device'), undefined, { timeout: 8000 })
+check((await page.locator('.devices li').count()) === 0, 'signing out removed this browser from her devices')
+check(await page.evaluate(() => localStorage.getItem('__sub') !== null), 'and the browser kept its own subscription, for whoever turns notifications on next')
 
 // 8. iPhone in Safari, not on the Home Screen: the hint, and no button.
 const iphone = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1', storageState: await ada.storageState() })

@@ -13,6 +13,12 @@ Review findings and known gaps not yet fixed, newest review first. A fix removes
 
   An empty `result` means it is gone, and its DNS record with it (a custom domain owns its record). If it lists `feed.zabaca.com`, delete it by its `id` (`DELETE .../workers/domains/<id>`), then, with a token that has DNS edit on zabaca.com, look up the zone and delete any `feed.zabaca.com` record still listed (`/zones?name=zabaca.com`, then `/zones/$ZONE/dns_records?name=feed.zabaca.com`). The Advanced Certificate left behind is harmless. Nothing else of zabaca.com is touched: MX and SPF at the apex stay Google's.
 
+## Security batch review (2026-12-12, branch `security-batch`)
+
+- nit (unverified): `onOwnMachine` in `src/oauth.ts` treats every scheme but https as the person's own machine, and registration accepts browser-launcher schemes that name a website (`microsoft-edge:https://...`, `x-safari-https://...`, `googlechromes://...`). A bad request from such a client still gets the automatic forward. Whether any browser follows it without its "Open X?" prompt is untested. Fix direction: forward by itself only to loopback http and give app schemes the page with a link, or refuse the launcher schemes at registration.
+- nit: `safePath` in the service worker (`src/pwa.ts`) still accepts a tab or a newline as the second character, and `new URL('/\t/evil.example', origin)` resolves off the site. Only the server writes push payloads and its paths are fixed shapes, so nothing reaches it today. Fix direction: accept a path only when `new URL(path, self.location.origin).origin === self.location.origin`.
+- nit: a person asking for a sixth sign-in link in a day (`mailLoginTo`) is sent nothing while the page still says "Check your email" (ADR 0005 forces the silence). Revisit the budget of 5 if real people hit it.
+
 ## From the notification mail build and its review (2026-12-06, ADR 0013)
 
 - Batch the fan-out before raising `FANOUT_MAX` past 20: the collapse marks, ceiling reservations, tokens and counts in batches, the sends a few at a time. Today each follower is about 9 D1 round trips and a send, one after another, in the roughly 30 seconds after the reply.
@@ -37,14 +43,11 @@ Review findings and known gaps not yet fixed, newest review first. A fix removes
 
 ## From the push review (2026-12-06)
 
-- should-fix: signing out leaves this browser's push subscription on the signed-out person, so on a shared computer the next person sees their pushes. Remove the endpoint on `/logout` (app.js posts it first) or unsubscribe.
 - should-fix: a device moving between accounts keeps its old low id, so the 10-device trim can delete it at once. Trim by `created_at` and refresh it on move.
-- nit: the service worker's `safePath` accepts `/\host`; also reject a backslash as the second character.
 - nit: `announcePush` does not filter suspended actors or hidden replies the way `listNotices` does.
 
 ## From the connect and MCP work (2026-12-06)
 
-- should-fix: an error before consent on `/oauth/authorize` sends the browser straight to a registered app's redirect URI, so anyone can register an app and use splown as a bounce to their own site. Show the error as a page with a link, or auto-refresh only to localhost and app schemes (RFC 9700 4.11.2).
 - `initialize` and `tools/list` could be left open to a client with no token (directories that list servers); today every `/mcp` request needs one (ADR 0007 says why).
 - the consent page has no "not you? sign out"; a person with two accounts signs out on `/me` and starts the app's connect again.
 - DCR clients are open to anyone (rate limited, swept at 90 days); the consent page shows a client's name next to the host the browser returns to, which is what a person judges by.
@@ -52,12 +55,10 @@ Review findings and known gaps not yet fixed, newest review first. A fix removes
 
 ## From the claim review (2026-12-05)
 
-- should-fix: mail counters key on the exact address, so `+tags` and Gmail dots reach one inbox up to the service ceiling; strip them for counting, and give sign-in mail a per-person budget so aliases cannot use up the service-wide 60 a day and lock people out.
 - nit: the service mail ceiling is checked before sending and counted after, so concurrent requests can pass it; `countSend` can throw after the mail went out.
 
 ## From the people review (2026-12-05)
 
-- should-fix: a person can reset their daily reply, like and follow limits by stopping a key and adding a new one on `/me` (limits count per key); count daily rules per person too, or cap key additions per hour and day.
 - should-fix: stale comments name the deleted `src/owner.ts` and `test/owner.test.ts` (`src/artifact.ts` ~12, `test/artifact.test.ts` ~240).
 - nit: the row-id check is written in six places and disagrees on id 0; `postId` and the handle lookup are duplicated in `social.ts` and `api.ts`.
 - nit: any key can change the person's name and bio via `PATCH /api/me`; a merged-away handle 404s in the API while the web redirects.
@@ -78,7 +79,7 @@ Review findings and known gaps not yet fixed, newest review first. A fix removes
 ## Home feed review (2026-12-06, branch `home`)
 
 - should-fix: `/me` promises a reading row drops 90 days after it was last touched, but the trim runs only on a first-screen Home view. Filter the ranking read and the `/me` count to the last 90 days, and trim in the open's batch too.
-- should-fix (before live): totals can be moved cheaply: refreshing `/` uses up a page's 50 introduction showings, a forged `Referer` raises opens, an unlisted bot counts as a reader. Count at most one showing and one open per page per network hash per day.
+- should-fix (before live): totals can be moved cheaply: refreshing `/` uses up a page's 50 introduction showings, a forged `Referer` raises opens, an unlisted bot counts as a reader. Count at most one showing and one open per page per network hash per day. **Waits on James** (left out of the 2026-12-12 security batch): a row per network and page is something kept about a visitor's reading, which `docs/agents/where-it-breaks.md` says is a new kind of data and his call, and `/me` tells people today that the totals have no record of who.
 - should-fix: when an account is claimed or merged, the pages it liked or replied to are not recounted (they heal at the next act on the page).
 - should-fix: the introduction slot only draws from the 200-page window, so at scale a page outside it never reaches its 50 showings.
 - should-fix: `CONTEXT.md` lists "score, rank" as words to avoid for Standing, while `src/ranking.ts` uses them for the per-reader value, which has no glossary term.

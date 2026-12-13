@@ -202,6 +202,40 @@ describe('the authorization page', () => {
     }
   })
 
+  test('a bad request from a client that returns to a website is a page with a link, never a forward: splown is nobody\'s bounce', async () => {
+    const { w, cookie } = await ada()
+    const site = 'https://app.example/oauth/callback'
+    const client = await clientId(w, { redirect_uris: [site] })
+    // Signed in or not, and from the consent form too (a hand-made post): the browser is not sent anywhere by itself.
+    const asked = [
+      await w.get(`/oauth/authorize?${authQuery(client, { redirect_uri: site, response_type: 'token' })}`),
+      await w.get(`/oauth/authorize?${authQuery(client, { redirect_uri: site, code_challenge: undefined })}`, { cookie }),
+      await w.form('/oauth/authorize', consentFields(client, 'allow', { redirect_uri: site, resource: 'https://other.example/mcp' }), { cookie }),
+    ]
+    for (const res of asked) {
+      expect(res.status).toBe(400)
+      expect(res.headers.get('refresh')).toBeNull()
+      expect(res.headers.get('location')).toBeNull()
+      // The page names where the link goes, and the link still tells the app what was wrong and gives its state back.
+      expect(res.text).toContain('<b>app.example</b>')
+      const link = new URL(/href="(https:\/\/app\.example[^"]+)"/.exec(res.text)![1]!.replace(/&amp;/g, '&'))
+      expect(`${link.origin}${link.pathname}`).toBe(site)
+      expect(link.searchParams.get('error')).toBeString()
+      expect(link.searchParams.get('state')).toBe('st-1')
+    }
+    expect(w.sql.query(`SELECT COUNT(*) AS n FROM oauth_codes`).get()).toEqual({ n: 0 })
+    // An app's own scheme is on the person's machine, like localhost: it is told at once, as before.
+    const scheme = 'cursor://anysphere.cursor-mcp/oauth/callback'
+    const desktop = await clientId(w, { redirect_uris: [scheme] })
+    const back = refreshOf(await w.get(`/oauth/authorize?${authQuery(desktop, { redirect_uri: scheme, response_type: 'token' })}`))
+    expect(back.protocol).toBe('cursor:')
+    expect(back.searchParams.get('error')).toBe('unsupported_response_type')
+    // Allow and Deny are the person's own press, so a website client still gets its answer by itself.
+    const denied = refreshOf(await w.form('/oauth/authorize', consentFields(client, 'deny', { redirect_uri: site }), { cookie }))
+    expect(denied.host).toBe('app.example')
+    expect(denied.searchParams.get('error')).toBe('access_denied')
+  })
+
   test('someone who is not signed in is asked to, and the sign-in link brings them back to the same request', async () => {
     const w = harness({ multiplier: '10' })
     w.sql.run(`INSERT INTO accounts (handle, name, email, claimed_at, created_at) VALUES ('ada', 'Ada', 'ada@example.org', 1, 1)`)
