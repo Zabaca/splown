@@ -13,6 +13,12 @@ Review findings and known gaps not yet fixed, newest review first. A fix removes
 
   An empty `result` means it is gone, and its DNS record with it (a custom domain owns its record). If it lists `feed.zabaca.com`, delete it by its `id` (`DELETE .../workers/domains/<id>`), then, with a token that has DNS edit on zabaca.com, look up the zone and delete any `feed.zabaca.com` record still listed (`/zones?name=zabaca.com`, then `/zones/$ZONE/dns_records?name=feed.zabaca.com`). The Advanced Certificate left behind is harmless. Nothing else of zabaca.com is touched: MX and SPF at the apex stay Google's.
 
+## Security batch review (2026-12-12, branch `security-batch`)
+
+- nit (unverified): `onOwnMachine` in `src/oauth.ts` treats every scheme but https as the person's own machine, and registration accepts browser-launcher schemes that name a website (`microsoft-edge:https://...`, `x-safari-https://...`, `googlechromes://...`). A bad request from such a client still gets the automatic forward. Whether any browser follows it without its "Open X?" prompt is untested. Fix direction: forward by itself only to loopback http and give app schemes the page with a link, or refuse the launcher schemes at registration.
+- nit: `safePath` in the service worker (`src/pwa.ts`) still accepts a tab or a newline as the second character, and `new URL('/\t/evil.example', origin)` resolves off the site. Only the server writes push payloads and its paths are fixed shapes, so nothing reaches it today. Fix direction: accept a path only when `new URL(path, self.location.origin).origin === self.location.origin`.
+- nit: a person asking for a sixth sign-in link in a day (`mailLoginTo`) is sent nothing while the page still says "Check your email" (ADR 0005 forces the silence). Revisit the budget of 5 if real people hit it.
+
 ## From the notification mail build and its review (2026-12-06, ADR 0013)
 
 - Batch the fan-out before raising `FANOUT_MAX` past 20: the collapse marks, ceiling reservations, tokens and counts in batches, the sends a few at a time. Today each follower is about 9 D1 round trips and a send, one after another, in the roughly 30 seconds after the reply.
