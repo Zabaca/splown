@@ -10,7 +10,7 @@
 import { Hono } from 'hono'
 import { addKey, changeHandle, handleChangeOpensAt, HANDLE_CHANGE_DAYS, MAX_KEYS_PER_PERSON, personKeys, replaceKey, revokeKey, setKeyPaused, updateProfile, type Me } from './account'
 import { insertArtifact, setVisibility } from './actions'
-import { postAddress, type Visibility } from './address'
+import { addressable, postAddress, type Visibility } from './address'
 import type { Deps, Env } from './db'
 import { ApiError, invalid } from './errors'
 import { clearReading, READING_DAYS, readingSummary } from './home'
@@ -20,11 +20,10 @@ import { announce } from './notify'
 import { ago, html, raw, Raw } from './html'
 import { avatar, I } from './layout'
 import { paging, personPosts, postOf, removePost } from './posts'
-import { assertOwnForm, edgeLimit, limit, personActor, readBytesCapped, readForm, type AppContext } from './request'
+import { assertOwnForm, edgeLimit, limit, originsFor, personActor, readBytesCapped, readForm, type AppContext } from './request'
 import { act, asViewer, button, goto, guarded, listShell, privatePage, shell, signedIn, toLogin } from './session'
 import { checkImage } from './thumb'
 import { parseArtifact, parseHandle, parseProfileUpdate, SIZES } from './validate'
-import { originsFor } from './request'
 
 export const myPages = new Hono<{ Bindings: Env; Variables: { deps: Deps } }>()
 
@@ -232,14 +231,14 @@ myPages.get('/me/posts', guarded(async (c) => {
   const page = await personPosts(c.env.DB, who.id, cursor, Math.min(size, 30))
   const now = c.get('deps').now()
   const origin = originsFor(c).app
-  const rows = page.rows.map((p) => {
+  const rows = addressable(page.rows, '/me/posts', (p) => [p]).map((p) => {
     const address = postAddress(p)
     const unlisted = p.visibility === 'unlisted'
     const page = p.kind === 'artifact' && p.reply_to === null
     return html`<div class="row"><div class="what"><span class="meta">${p.reply_to ? 'Reply' : 'Page'}${unlisted ? html` · <span class="chip">Unlisted</span>` : ''} · ${ago(p.created_at, now)}${p.status === 'hidden' ? ' · hidden by us' : ''}</span><br>
 ${p.status === 'hidden' ? '' : html`<a href="/p/${address}">`}${(p.title || p.body || '(no words)').slice(0, 140)}${p.status === 'hidden' ? '' : raw('</a>')}
 ${unlisted && p.reply_to === null ? html`<br><input class="addr" type="text" readonly value="${origin}/p/${address}" aria-label="The unlisted address of this page" size="48">` : ''}</div>
-<div class="actions">${page && p.status !== 'hidden' ? (unlisted ? button(`/me/posts/${address}/public`, 'Make public') : button(`/me/posts/${address}/unlisted`, 'Make unlisted')) : ''}${button(`/me/posts/${address}/delete`, 'Delete', { cls: 'danger' })}</div></div>`
+<div class="actions">${page && p.status !== 'hidden' ? (unlisted ? html`${button(`/me/posts/${address}/public`, 'Make public')}<span class="meta">Puts it on Home and your profile, and emails your followers the first time only.</span>` : html`${button(`/me/posts/${address}/unlisted`, 'Make unlisted')}<span class="meta">Takes it off every list. Its number stops opening it, but anyone who already replied can still reach it.</span>`) : ''}${button(`/me/posts/${address}/delete`, 'Delete', { cls: 'danger' })}</div></div>`
   })
   return privatePage(
     c,

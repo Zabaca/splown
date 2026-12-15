@@ -40,6 +40,8 @@ export type PostRow = {
   visibility: Visibility
   unlisted_key: string | null
   parent_key: string | null
+  /** The visibility of the post a reply answers (null for a page): a reply's parent address is given only when the two agree (`parentAddress`). */
+  parent_visibility: Visibility | null
 }
 
 /** The WHERE of a top-level timeline: artifacts only (a reply is read in its thread). */
@@ -68,7 +70,8 @@ const SELECT = `
     CASE WHEN ?1 IS NOT NULL AND EXISTS (SELECT 1 FROM likes m WHERE m.post_id = p.id AND m.account_id = ?1) THEN 1 ELSE 0 END AS liked,
     CASE WHEN ${INDEXABLE} THEN 1 ELSE 0 END AS indexable,
     p.visibility AS visibility, p.unlisted_key AS unlisted_key,
-    CASE WHEN p.visibility = 'unlisted' AND p.reply_to IS NOT NULL THEN (SELECT x.unlisted_key FROM posts x WHERE x.id = p.reply_to) END AS parent_key
+    CASE WHEN p.reply_to IS NOT NULL THEN (SELECT x.unlisted_key FROM posts x WHERE x.id = p.reply_to) END AS parent_key,
+    CASE WHEN p.reply_to IS NOT NULL THEN (SELECT x.visibility FROM posts x WHERE x.id = p.reply_to) END AS parent_visibility
   FROM posts p
   JOIN accounts a ON a.id = p.account_id
   LEFT JOIN artifacts art ON art.post_id = p.id

@@ -48,8 +48,33 @@ export function postAddress(post: Addressed): string {
 /** The address as the API gives it in `id` and `reply_to`: a number for a public post, the unlisted address (a string) for an unlisted one. */
 export const addressValue = (address: string): number | string => (NUMBER.test(address) ? Number(address) : address)
 
-/** The address of a reply's parent, from the reply's own row: a reply is unlisted exactly when its parent is, so `parent_key` is set only then. */
-export const parentAddress = (row: { reply_to: number | null; parent_key: string | null }): string | null => (row.reply_to === null ? null : (row.parent_key ?? String(row.reply_to)))
+/**
+ * The address of a reply's parent, from the reply's own row, or null when there is none to give: a reply is unlisted exactly when its
+ * parent is, but a change in flight can leave them apart for a moment (or for good, past `setVisibility`'s passes). A public reply under
+ * an unlisted parent must not name the parent's address (the reply is open to anyone), so it names none; an unlisted reply under a public
+ * parent names the number, which is public anyway.
+ */
+export const parentAddress = (row: { reply_to: number | null; visibility: Visibility; parent_visibility: Visibility | null; parent_key: string | null }): string | null => {
+  if (row.reply_to === null) return null
+  if (row.parent_visibility === 'unlisted') return row.visibility === 'unlisted' ? row.parent_key : null
+  return String(row.reply_to)
+}
+
+/** Whether `postAddress` can write this post's address: false for the one state the code never writes, an unlisted post with no key. */
+export const hasAddress = (post: { visibility: Visibility; unlisted_key: string | null }): boolean => post.visibility !== 'unlisted' || !!post.unlisted_key
+
+/**
+ * For a LIST (a person's posts, notices): the rows whose address can be written. A row in the state `postAddress` throws for is left out
+ * and logged, never given the number, so one bad row costs that row and not the whole page (a throw stays right for a single post: its
+ * page has nothing else to show and an error is how it gets noticed). `of` names the address-bearing part of a row.
+ */
+export function addressable<T>(rows: T[], where: string, of: (row: T) => { id: number | null; visibility: Visibility | null; unlisted_key: string | null }[]): T[] {
+  return rows.filter((row) => {
+    const bad = of(row).find((p) => p.id !== null && !hasAddress({ visibility: p.visibility ?? 'public', unlisted_key: p.unlisted_key }))
+    if (bad) console.error(`[splown] ${where}: post ${bad.id} is unlisted with no unlisted address; left out of the list`)
+    return !bad
+  })
+}
 
 /** Whether a post page and everything under it is kept off search engines, away from measuring and out of referrers. */
 export const isUnlisted = (post: { visibility: Visibility }): boolean => post.visibility === 'unlisted'

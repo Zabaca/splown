@@ -159,7 +159,7 @@ export const TOOLS: Tool[] = [
     name: 'set_visibility',
     title: 'Make a page public or unlisted',
     description:
-      'Make one of the person\'s own pages unlisted (on no list or profile and in nobody\'s mail; its page_url, which has a long random id, is the only way in and its number opens nothing) or public again, with the replies under it. The first time a page becomes public it counts as posting it: it goes onto Home and the person\'s followers are mailed. Making a public page unlisted breaks the links people already hold to its number; send them the new page_url.',
+      'Make one of the person\'s own pages unlisted (on no list or profile and in nobody\'s mail; its page_url, which has a long random id, is the only way in and its number opens nothing) or public again, with the replies under it. The first time a page becomes public it counts as posting it: it goes onto Home and the person\'s followers are mailed. Making a public page unlisted takes it off every list and its number stops opening it, so links people hold to its number lead to "not found"; send them the new page_url. People who already replied to it can still reach it through their own replies, so it is not a way to cut anyone off.',
     inputSchema: {
       type: 'object',
       properties: { post_id: idProp, visibility: visibilityProp },

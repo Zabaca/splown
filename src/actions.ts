@@ -104,17 +104,20 @@ export async function insertReply(db: Db, personId: number, parent: string, text
         .first<{ id: number; visibility: Visibility }>()
     : null
   if (!found) throw new ApiError(404, 'parent_not_found', `Post ${parent} was not found, so it cannot be replied to.`, 'Reply to a post id you just read.')
-  const key = found.visibility === 'unlisted' ? newUnlistedKey() : null
+  // A fresh key is always bound: the statement keeps it only when the parent is unlisted AT THE INSERT, which may not be what was read above
+  // (the page can be made unlisted in between), so a reply is never stored unlisted without one. The key it has is read back, not assumed.
   const result = await db.batch([
     db
       .prepare(
         `INSERT INTO posts (account_id, kind, body, reply_to, created_at, visibility, unlisted_key)
          SELECT ?1, 'text', ?2, p.id, ?3, p.visibility, CASE WHEN p.visibility = 'unlisted' THEN ?4 END FROM posts p WHERE p.id = ?5`,
       )
-      .bind(personId, text, now, key, found.id),
+      .bind(personId, text, now, newUnlistedKey(), found.id),
   ])
+  const id = Number(result[0]!.meta!.last_row_id)
+  const stored = await db.prepare(`SELECT unlisted_key FROM posts WHERE id = ?`).bind(id).first<{ unlisted_key: string | null }>()
   await refreshStanding(db, [found.id])
-  return { id: Number(result[0]!.meta!.last_row_id), parentId: found.id, key }
+  return { id, parentId: found.id, key: stored?.unlisted_key ?? null }
 }
 
 /** Follow `target` as `personId`. `already` is true when they did. A person cannot follow themselves. */
@@ -160,9 +163,12 @@ export async function unlikePost(db: Db, personId: number, address: string): Pro
  * followers are mailed, once; src/notify-mail.ts). `public_at` is when it first became public, null for a page that always was; the first
  * change to unlisted of a page that was public from the start records its posting time there, so a later change back is not a first.
  *
- * The page first, then its replies, and the replies are looked for again until none is left on the other side: a reply written between
- * the two takes its parent's new visibility itself (src/actions.ts `insertReply`), one written before is caught by the read. The keys of
- * the replies are made here (the Worker's CSPRNG) and passed in one JSON value, so a long thread is one statement.
+ * The page first, then its replies, and the replies are looked for again until none is left on the other side of the PAGE'S CURRENT
+ * visibility (read in the statement, not the one asked for: two opposite changes at once must not leave a reply on the side the page
+ * is no longer on): a reply written between the two takes its parent's new visibility itself (`insertReply`), one written before is
+ * caught by the read. The keys of the replies are made here (the Worker's CSPRNG) and passed in one JSON value, so a long thread is
+ * one statement. What the passes cannot settle (a change landing after the last one) is shown safely: a reply whose visibility
+ * differs from its parent's names no parent address (`parentAddress`, src/address.ts).
  */
 export async function setVisibility(db: Db, postId: number, to: Visibility, now: number): Promise<{ changed: boolean; firstPublic: boolean }> {
   const before = await db.prepare(`SELECT visibility, public_at FROM posts WHERE id = ? AND kind = 'artifact' AND reply_to IS NULL AND status <> 'deleted'`).bind(postId).first<{ visibility: Visibility; public_at: number | null }>()
@@ -179,19 +185,19 @@ export async function setVisibility(db: Db, postId: number, to: Visibility, now:
     const { results } = await db
       .prepare(
         `WITH RECURSIVE thread(id) AS (SELECT id FROM posts WHERE reply_to = ?1 UNION ALL SELECT p.id FROM posts p JOIN thread t ON p.reply_to = t.id)
-         SELECT id FROM posts WHERE id IN (SELECT id FROM thread) AND visibility <> ?2`,
+         SELECT id FROM posts WHERE id IN (SELECT id FROM thread) AND visibility <> (SELECT visibility FROM posts WHERE id = ?1)`,
       )
-      .bind(postId, to)
+      .bind(postId)
       .all<{ id: number }>()
     if (results.length === 0) break
     const keyed = JSON.stringify(results.map((r) => ({ id: r.id, key: newUnlistedKey() })))
     await db
       .prepare(
-        `UPDATE posts SET visibility = ?2,
+        `UPDATE posts SET visibility = (SELECT x.visibility FROM posts x WHERE x.id = ?2),
            unlisted_key = COALESCE(unlisted_key, (SELECT json_extract(j.value, '$.key') FROM json_each(?1) j WHERE json_extract(j.value, '$.id') = posts.id))
          WHERE id IN (SELECT json_extract(j.value, '$.id') FROM json_each(?1) j)`,
       )
-      .bind(keyed, to)
+      .bind(keyed, postId)
       .run()
   }
   if (changed) {

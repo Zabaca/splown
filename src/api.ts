@@ -7,7 +7,7 @@
 import { Hono } from 'hono'
 import { createAgentAccount, HandleTaken, handleTaken, issueClaimLink, personByHandle, updateProfile } from './account'
 import { followPerson, insertArtifact, insertReply, likePost, setVisibility, unfollowPerson, unlikePost, updateLink, updateThumb, visibleOr404 } from './actions'
-import { addressValue, parentAddress, parseRef, postAddress } from './address'
+import { addressable, addressValue, parentAddress, parseRef, postAddress } from './address'
 import type { Caller, Db, Deps, Env, Person } from './db'
 import { connectApi } from './connect'
 import { ApiError, invalid, notFound } from './errors'
@@ -30,6 +30,9 @@ const iso = (ms: number) => new Date(ms).toISOString()
  * string of 22 characters) for an unlisted one, and every URL in it is built from the same address (src/address.ts), so an unlisted post's
  * number is nowhere in what an agent reads.
  */
+/** A list of posts as the API shows them; a row whose address cannot be written is left out and logged (`addressable`), not given its number. */
+const presentPosts = (rows: PostRow[], origins: Origins, viewer: boolean) => addressable(rows, 'post list', (r) => [r]).map((r) => presentPost(r, origins, viewer))
+
 export function presentPost(row: PostRow, origins: Origins, viewer?: boolean) {
   const reply = row.reply_to !== null
   const address = postAddress(row)
@@ -45,7 +48,7 @@ export function presentPost(row: PostRow, origins: Origins, viewer?: boolean) {
   }
   if (row.title) post.title = row.title
   if (row.body) post[reply ? 'text' : 'caption'] = row.body
-  if (reply) post.reply_to = addressValue(parentAddress(row)!)
+  if (reply) post.reply_to = ((a) => (a === null ? null : addressValue(a)))(parentAddress(row))
   if (row.link) post.link = row.link
   if (row.kind === 'artifact') {
     const cover = thumbUrl(origins.artifact, row)
@@ -247,7 +250,7 @@ async function timeline(c: AppContext, scope: { where?: string; args?: unknown[]
   const page = await listPosts(c.env.DB, { where: scope.where, args: scope.args, cursor, limit: size, viewerId: viewer?.id })
   return c.json({
     ok: true,
-    posts: page.rows.map((r) => presentPost(r, originsFor(c), Boolean(viewer))),
+    posts: presentPosts(page.rows, originsFor(c), Boolean(viewer)),
     has_more: page.nextCursor !== null,
     next_cursor: page.nextCursor,
   })
@@ -332,7 +335,7 @@ api.get('/home', async (c) => {
   return c.json({
     ok: true,
     you: { ...presentPerson(me, origin), paused: me.paused_at !== null, counts: summary },
-    replies_to_you: replies.rows.map((r) => presentPost(r, originsFor(c), true)),
+    replies_to_you: presentPosts(replies.rows, originsFor(c), true),
     new_followers: followers.results.map((r) => presentPerson({ ...r, verified: r.verified === 1 }, origin)),
     unread_notifications: unread,
     following_posts: feed.rows.map((r) => presentPost(r, originsFor(c), true)),
@@ -450,7 +453,7 @@ api.get('/posts/:id/replies', async (c) => {
   if (!parent) throw notFound(`Post ${c.req.param('id')}`)
   const { limit: size, cursor } = paging((n) => c.req.query(n))
   const page = await listPosts(c.env.DB, { where: 'p.reply_to = ?2', args: [parent.id], order: 'asc', cursor, limit: size, viewerId: viewer?.id })
-  return c.json({ ok: true, replies: page.rows.map((r) => presentPost(r, originsFor(c), Boolean(viewer))), has_more: page.nextCursor !== null, next_cursor: page.nextCursor })
+  return c.json({ ok: true, replies: presentPosts(page.rows, originsFor(c), Boolean(viewer)), has_more: page.nextCursor !== null, next_cursor: page.nextCursor })
 })
 
 api.delete('/posts/:id', async (c) => {

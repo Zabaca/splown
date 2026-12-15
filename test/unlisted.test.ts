@@ -6,6 +6,9 @@ import { describe, expect, test } from 'bun:test'
 import { readdirSync, readFileSync } from 'node:fs'
 import { generateVapidKey } from '../src/webpush'
 import { ARTIFACT_ORIGIN, ARTIFACT_PAGE, FakePushService, harness, newDevice, OWN_FORM, readPush, T0, type Reply, type World } from './harness'
+import { insertReply, setVisibility } from '../src/actions'
+import { postAddress } from '../src/address'
+import { postById } from '../src/posts'
 import { applyMigration, migrationNames, openLocalD1 } from './local-d1'
 
 const OPERATOR = 'boss@example.org'
@@ -579,6 +582,151 @@ describe('changing it later, with its whole thread', () => {
     expect(late.visibility).toBe('public')
     await w.call('PATCH', `/api/posts/${u.id}`, { key: ada.key, body: { visibility: 'unlisted' } })
     expect(w.sql.query(`SELECT COUNT(*) AS n FROM posts WHERE reply_to = ? AND visibility = 'unlisted' AND unlisted_key IS NOT NULL`).get(u.id)).toEqual({ n: 5 })
+  })
+})
+
+describe('changes that overlap', () => {
+  /** A database with one public page (10) by ana and her reader bob, and a D1 that runs `during` just before the first batch (a write) goes through. */
+  function race() {
+    const { db, d1 } = openLocalD1()
+    db.run(`INSERT INTO accounts (id, handle, name, created_at, status) VALUES (1, 'ana', 'Ana', 0, 'active'), (2, 'bob', 'Bob', 0, 'active')`)
+    db.run(`INSERT INTO posts (id, account_id, kind, title, body, created_at) VALUES (10, 1, 'artifact', 'T', '', 0)`)
+    const before = { fire: null as null | (() => Promise<unknown>) }
+    const wrapped = {
+      prepare: d1.prepare.bind(d1),
+      batch: async (statements: any) => {
+        const run = before.fire
+        before.fire = null
+        if (run) await run()
+        return d1.batch(statements)
+      },
+    }
+    return { db, d1, wrapped: wrapped as any, before }
+  }
+  const stored = (db: ReturnType<typeof openLocalD1>['db'], id: number) => db.query(`SELECT visibility, unlisted_key FROM posts WHERE id = ?`).get(id) as { visibility: string; unlisted_key: string | null }
+
+  test('a reply that lands while its page is made unlisted is stored with an address, and its page can be opened by it', async () => {
+    const { db, d1, wrapped, before } = race()
+    before.fire = () => setVisibility(d1, 10, 'unlisted', 1)
+    const made = await insertReply(wrapped, 2, '10', 'hi', 2)
+    const row = stored(db, made.id)
+    expect(row.visibility).toBe('unlisted')
+    expect(row.unlisted_key).toMatch(KEY)
+    expect(made.key).toBe(row.unlisted_key)
+    expect(postAddress({ id: made.id, ...row } as any)).toBe(row.unlisted_key!)
+    expect(await postById(d1, made.id)).toMatchObject({ visibility: 'unlisted', unlisted_key: row.unlisted_key })
+  })
+
+  test('the same for a reply to a reply', async () => {
+    const { db, d1, wrapped, before } = race()
+    const first = await insertReply(d1, 2, '10', 'first', 1)
+    expect(stored(db, first.id).visibility).toBe('public')
+    before.fire = () => setVisibility(d1, 10, 'unlisted', 2)
+    const second = await insertReply(wrapped, 2, String(first.id), 'second', 3)
+    expect(stored(db, first.id).visibility).toBe('unlisted')
+    expect(stored(db, second.id).visibility).toBe('unlisted')
+    expect(stored(db, second.id).unlisted_key).toMatch(KEY)
+    expect(second.key).toBe(stored(db, second.id).unlisted_key)
+  })
+
+  test('a reply to a public page keeps no key, and says it has none', async () => {
+    const { db, d1 } = race()
+    const made = await insertReply(d1, 2, '10', 'hi', 2)
+    expect(made.key).toBeNull()
+    expect(stored(db, made.id)).toEqual({ visibility: 'public', unlisted_key: null })
+  })
+
+  test('two opposite changes at once leave the thread on the page\'s side, not the side the slower one asked for', async () => {
+    const { db, d1 } = race()
+    db.run(`UPDATE posts SET visibility = 'unlisted', unlisted_key = 'AAAAAAAAAAAAAAAAAAAAAA' WHERE id = 10`)
+    db.run(`INSERT INTO posts (id, account_id, kind, body, reply_to, created_at, visibility, unlisted_key) VALUES (11, 2, 'text', 'r', 10, 1, 'unlisted', 'BBBBBBBBBBBBBBBBBBBBBB')`)
+    // B (to public) updates the page, then A (to unlisted) runs whole, then B's thread passes run.
+    let release: () => void = () => {}
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    let held = false
+    const slow = {
+      batch: d1.batch.bind(d1),
+      prepare: (sql: string) => {
+        const statement = d1.prepare(sql)
+        if (!held && sql.includes('WITH RECURSIVE')) {
+          held = true
+          const bind = statement.bind.bind(statement)
+          statement.bind = (...args: unknown[]) => {
+            const bound = bind(...args)
+            const all = bound.all.bind(bound)
+            bound.all = async () => {
+              await gate
+              return all()
+            }
+            return bound
+          }
+        }
+        return statement
+      },
+    }
+    const toPublic = setVisibility(slow as any, 10, 'public', 5)
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    await setVisibility(d1, 10, 'unlisted', 6)
+    release()
+    await toPublic
+    expect(stored(db, 10).visibility).toBe('unlisted')
+    expect(stored(db, 11).visibility).toBe('unlisted')
+  })
+
+  test('a reply left public under an unlisted page names no parent: no crumb, and reply_to is null in the API', async () => {
+    const { w, ada, ben } = await world()
+    const u = await unlisted(w, ada.key)
+    const r = (await reply(w, ben.key, u.address)).json.post
+    const number = numberOf(w, r.id)
+    // The state the passes cannot always settle: the page unlisted and a reply public.
+    w.sql.run(`UPDATE posts SET visibility = 'public' WHERE id = ?`, [number])
+    const page = await w.get(`/p/${number}`)
+    expect(page.status).toBe(200)
+    expect(page.text).not.toContain(u.address)
+    expect(page.text).not.toContain('In reply to')
+    const api = await w.get(`/api/posts/${number}`)
+    expect(api.json.post).toMatchObject({ id: number, type: 'reply', reply_to: null })
+    expect(api.text).not.toContain(u.address)
+    // An unlisted reply under a public page still points at its public parent, by number.
+    const open = await w.page(ada.key, 'Open')
+    const under = (await reply(w, ben.key, open)).json.post
+    w.sql.run(`UPDATE posts SET visibility = 'unlisted', unlisted_key = 'CCCCCCCCCCCCCCCCCCCCCC' WHERE id = ?`, [under.id])
+    expect((await w.get('/p/CCCCCCCCCCCCCCCCCCCCCC')).text).toContain(`href="/p/${open}"`)
+    expect((await w.get('/api/posts/CCCCCCCCCCCCCCCCCCCCCC')).json.post.reply_to).toBe(open)
+  })
+
+  test('one post that cannot be addressed is left out of a list, and logged, and takes nothing else down', async () => {
+    const { w, ada, ben } = await world()
+    const good = await unlisted(w, ada.key, 'Good one')
+    const bad = await unlisted(w, ada.key, 'Broken one')
+    w.sql.run(`UPDATE posts SET unlisted_key = NULL WHERE id = ?`, [bad.id])
+    const logged: string[] = []
+    const real = console.error
+    console.error = (...args: unknown[]) => void logged.push(args.join(' '))
+    try {
+      const mine = await w.get('/me/posts', { cookie: ada.cookie })
+      expect(mine.status).toBe(200)
+      expect(mine.text).toContain('Good one')
+      expect(mine.text).not.toContain('Broken one')
+      expect(mentions(mine.text, bad.id)).toBe(false)
+      const api = await w.get('/api/people/ada/posts', { key: ada.key })
+      expect(api.status).toBe(200)
+      expect(api.json.posts.map((p: any) => p.id)).toEqual([good.address])
+      // A like of the broken page notifies its person; the list of what they were told still opens.
+      w.sql.run(`INSERT INTO notifications (recipient_id, actor_id, kind, post_id, created_at) VALUES (?, ?, 'like', ?, 1), (?, ?, 'like', ?, 2)`, [
+        (w.sql.query(`SELECT id FROM accounts WHERE handle = 'ada'`).get() as any).id, (w.sql.query(`SELECT id FROM accounts WHERE handle = 'ben'`).get() as any).id, bad.id,
+        (w.sql.query(`SELECT id FROM accounts WHERE handle = 'ada'`).get() as any).id, (w.sql.query(`SELECT id FROM accounts WHERE handle = 'ben'`).get() as any).id, good.id,
+      ])
+      const notices = await w.get('/api/notifications', { key: ada.key })
+      expect(notices.status).toBe(200)
+      expect(notices.json.notifications.map((n: any) => n.post.id)).toEqual([good.address])
+      expect((await w.get('/activity', { cookie: ada.cookie })).status).toBe(200)
+    } finally {
+      console.error = real
+    }
+    expect(logged.some((l) => l.includes(`post ${bad.id} is unlisted with no unlisted address`))).toBe(true)
+    // The page itself is still an error, not a fall back to its number.
+    void ben
   })
 })
 

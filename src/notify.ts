@@ -8,7 +8,7 @@
  * reply is as fast as it was. The unique indexes make a repeat a no-op: unliking and liking again, or following again,
  * records nothing new and pushes nothing.
  */
-import { addressValue, noticePostAddress, postAddress, type Visibility } from './address'
+import { addressable, addressValue, noticePostAddress, postAddress, type Visibility } from './address'
 import type { Db } from './db'
 import type { Origins } from './origins'
 import { announcePush } from './push'
@@ -140,8 +140,10 @@ export async function listNotices(db: Db, personId: number, opts: { cursor?: num
     .bind(...args)
     .all<NoticeRow>()
   const hasMore = results.length > opts.limit
-  const rows = hasMore ? results.slice(0, opts.limit) : results
-  return { rows, nextCursor: hasMore ? String(rows[rows.length - 1]!.id) : null }
+  const page = hasMore ? results.slice(0, opts.limit) : results
+  // The cursor is of the page read; a notice whose post or reply cannot be addressed is left out of what is shown (see `addressable`).
+  const rows = addressable(page, 'notices', (n) => [{ id: n.post_id, visibility: n.post_visibility, unlisted_key: n.post_key }, { id: n.reply_id, visibility: n.reply_visibility, unlisted_key: n.reply_key }])
+  return { rows, nextCursor: hasMore ? String(page[page.length - 1]!.id) : null }
 }
 
 export async function unreadCount(db: Db, personId: number): Promise<number> {

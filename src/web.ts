@@ -20,7 +20,7 @@
 import { Hono } from 'hono'
 import { mergedInto, personByHandle } from './account'
 import { storeReport } from './api'
-import { isAddress, isUnlisted, postAddress } from './address'
+import { isAddress, isUnlisted, parentAddress, postAddress } from './address'
 import { ARTIFACT_SANDBOX } from './artifact'
 import type { Deps, Env, Person } from './db'
 import { ApiError } from './errors'
@@ -425,7 +425,7 @@ web.get('/p/:id', async (c) => {
       main: 'page',
       body: html`
 <div class="page-body page-head">
-${parent ? html`<p class="crumb">In reply to <a href="/p/${postAddress(parent)}">@${parent.handle}'s post</a></p>` : ''}
+${parent && parentAddress(post) !== null ? html`<p class="crumb">In reply to <a href="/p/${parentAddress(post)}">@${parent.handle}'s post</a></p>` : ''}
 <div class="byline-row">${byline(c, post)}${follow}</div>
 ${unlisted ? html`<p class="unlisted"><span class="chip">Unlisted</span><span class="meta">Not on any feed or profile. Only people with this address can open it.</span></p>` : ''}
 ${post.title ? html`<h1>${post.title}</h1>` : ''}

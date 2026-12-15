@@ -338,12 +338,6 @@ const operatorAct = (run: (c: AppContext, who: Me, form: URLSearchParams) => Pro
 const reasonOf = (form: URLSearchParams, required: boolean) =>
   str({ reason: form.get('reason') ?? undefined }, 'reason', { required, min: 3, max: MODERATION_REASON_MAX, hint: `Say briefly why (3 to ${MODERATION_REASON_MAX} characters). It is kept with the record.` }) ?? ''
 
-/** A post id from a path or a typed field: a number, or an address that ends in /p/<number>. Null when it is neither. */
-export function postNumber(input: string | null | undefined): number | null {
-  const found = /^(?:\S*\/p\/)?(\d{1,15})\/?$/.exec((input ?? '').trim())
-  return found && Number(found[1]) >= 1 ? Number(found[1]) : null
-}
-
 /** What a typed field or a path names: a post number, an unlisted address, or a link ending in either (`/p/12`, `https://splown.com/p/<address>/`). Null when it is none of them. */
 export function postTarget(input: string | null | undefined): Ref | null {
   const found = /^(?:\S*\/p\/)?([A-Za-z0-9_-]{1,22})\/?$/.exec((input ?? '').trim())
