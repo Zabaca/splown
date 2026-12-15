@@ -2,9 +2,9 @@
  * splown as an installable app: the web app manifest, the service worker, the one small page script, the icons and the
  * offline page. All are static, served from the app host only (src/app.ts answers none of them on the artifact host).
  *
- * The page policy allows script from this origin and Zabaca's PostHog proxy and nothing else (`script-src 'self'
- * https://m.zabaca.com`, src/layout.ts): the only script a page ever starts is `/app.js`, a file below (it loads PostHog's
- * own array.js from the proxy on the public pages that ask, ADR 0019), so text from a stranger still cannot become script
+ * The page policy allows script from this origin (`script-src 'self'`, src/layout.ts), and on a page that is measured also from
+ * `https://m.zabaca.com`, which is PostHog's reverse proxy: the only script a page ever starts is `/app.js`, a file below (on
+ * the public pages that ask, ADR 0019, it loads PostHog's own array.js from there), so text from a stranger still cannot become script
  * (an inline script is refused, and no route on this host serves anything a stranger wrote as script; strangers' HTML is on
  * another host).
  *
@@ -202,7 +202,7 @@ const MEASURE_KEY = 'phc_qdMfDqABeKmiADpXrkpyen5EYaFeMckd2333WNk5RYNy'
 // The official PostHog snippet, as the Zabaca marketplace ships it (games-cars packages/marketplace/public/analytics.js). It derives array.js from api_host.
 const POSTHOG_SNIPPET = String.raw`!function(t,e){var o,n,p,r;e.__SV||(window.posthog && window.posthog.__loaded)||(window.posthog=e,e._i=[],e.init=function(i,s,a){function g(t,e){var o=e.split(".");2==o.length&&(t=t[o[0]],e=o[1]),t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}}p||((p=t.createElement("script")).type="text/javascript",p.crossOrigin="anonymous",p.async=!0,p.src=s.api_host.replace(".i.posthog.com","-assets.i.posthog.com")+"/static/array.js",p.onerror=function(){p=null},(r=t.getElementsByTagName("script")[0]).parentNode.insertBefore(p,r));var u=e;for(void 0!==a?u=e[a]=[]:a="posthog",u.people=u.people||[],u.toString=function(t){var e="posthog";return"posthog"!==a&&(e+="."+a),t||(e+=" (stub)"),e},u.people.toString=function(){return u.toString(1)+".people (stub)"},o="al ol ll init Il Rl Tl Ml Ol za El Dl Sl capture getExtension Pl nl Hl calculateEventProperties Bl register register_once register_for_session unregister unregister_for_session Vl Cl zl getFeatureFlag getFeatureFlagPayload getFeatureFlagResult getAllFeatureFlags isFeatureEnabled reloadFeatureFlags updateFlags updateEarlyAccessFeatureEnrollment getEarlyAccessFeatures on onFeatureFlags onSurveysLoaded onSessionId getSurveys getActiveMatchingSurveys renderSurvey displaySurvey cancelPendingSurvey canRenderSurvey canRenderSurveyAsync Gl identify setPersonProperties unsetPersonProperties group resetGroups setPersonPropertiesForFlags resetPersonPropertiesForFlags setGroupPropertiesForFlags resetGroupPropertiesForFlags reset Zl shutdown setIdentity clearIdentity get_distinct_id getGroups get_session_id get_session_replay_url alias set_config startSessionRecording stopSessionRecording sessionRecordingStarted captureException addExceptionStep captureLog startExceptionAutocapture stopExceptionAutocapture loadToolbar get_property getSessionProperty Ul ql createPersonProfile setInternalOrTestUser Wl ul hl opt_in_capturing opt_out_capturing has_opted_in_capturing has_opted_out_capturing get_explicit_consent_status is_capturing clear_opt_in_out_capturing $l debug Ua Jn getPageViewId captureTraceFeedback captureTraceMetric bl".split(" "),n=0;n<o.length;n++)g(u,o[n]);e._i.push([i,s,a])},e.__SV=1)}(document,window.posthog||[])`
 
-export const APP_JS = String.raw`// splown's page script: registers the service worker, measures public pages anonymously, closes the first-visit splash in place, runs the menu drawer, hands this browser's push address to the sign-out form, and runs the "Turn on notifications" button on /activity.
+export const APP_JS = String.raw`// splown's page script: registers the service worker, measures public pages, closes the first-visit splash in place, runs the menu drawer, hands this browser's push address to the sign-out form, and runs the "Turn on notifications" button on /activity.
 ;(function () {
   'use strict'
   if ('serviceWorker' in navigator) {
@@ -211,19 +211,20 @@ export const APP_JS = String.raw`// splown's page script: registers the service 
     })
   }
 
-  // Measurement (ADR 0019): PostHog through Zabaca's proxy, anonymous, and only where all three hold: this is the production
-  // app origin (so bun run dev, the tests and the workers.dev host send nothing), the page asked for it (the layout's
-  // marker, src/layout.ts; a private page, and any page whose address is a secret, never carries it), and the marker says
-  // whether a person is signed in and nothing more. There is no identify(): no person profile, no handle, no address.
-  // Persistence is localStorage, not a cookie. Every product that could put text on the page or read more of it is switched
-  // off here in code, so a dashboard setting cannot turn one on. The signed-in person's own links and the reply form carry
-  // the class ph-no-capture (src/layout.ts, src/web.ts), so autocapture never records a click on them.
+  // Measurement (ADR 0019): PostHog, by browser and not by person, and only where all three hold: this is the production app origin (so bun run
+  // dev, the tests and the workers.dev host send nothing), the page asked for it (the layout's marker, src/layout.ts; a private
+  // page, an unlisted one and any page whose address is a secret never carries it), and the marker says whether a person is
+  // signed in and nothing more. There is no identify(). The browser's id lives in localStorage, not a cookie. Every product that
+  // could put text on the page or read more of it is switched off here in code, so a dashboard setting cannot turn one on.
+  //
+  // A signed-in person is measured by pageview and pageleave alone: no autocapture, whatever is on the page. A control that is
+  // shown only to them ("Edit your profile") would otherwise name them by being clicked, and marking links one at a time misses
+  // one. A visitor keeps autocapture.
   var mark = document.querySelector('meta[name="splown-measure"]')
   if (mark && location.origin !== 'https://splown.com') mark = null
   if (mark) {
     var signedIn = mark.getAttribute('content') === 'signed-in'
-    ${POSTHOG_SNIPPET}
-    window.posthog.init('${MEASURE_KEY}', {
+    var config = {
       api_host: '${MEASURE_ORIGIN}',
       ui_host: 'https://us.posthog.com',
       defaults: '2026-05-30',
@@ -243,19 +244,42 @@ export const APP_JS = String.raw`// splown's page script: registers the service 
       advanced_disable_flags: true,
       // In loaded, so the first pageview carries it.
       loaded: function (ph) { ph.register({ signed_in: signedIn }) },
-      // An unlisted page's address is its secret (ADR 0018) and is never measured, but a measured page can be opened FROM one: an
-      // unlisted page sends Referrer-Policy: same-origin, which gives the full address to our own pages, and PostHog reads
-      // document.referrer ($referrer, $session_entry_referrer) and any link's href. Every string in every event leaves the key of
-      // an unlisted address behind before it is sent.
-      before_send: function (event) { return event && hideUnlisted(event) },
-    })
+      // What leaves is what this function lets through, for every event, whether PostHog built it from the page or from what it
+      // keeps in localStorage. See hideSecrets.
+      before_send: function (event) { return event && hideSecrets(event) },
+      // Nothing but the pieces already in array.js: a crafted link ('#__posthog=...', which anyone can write, the project key being
+      // public) otherwise makes PostHog load its toolbar from the same host onto the page.
+      disable_external_dependency_loading: true,
+    }
+    if (signedIn) {
+      config.autocapture = false
+      config.rageclick = false
+    }
+    ${POSTHOG_SNIPPET}
+    window.posthog.init('${MEASURE_KEY}', config)
   }
-  function hideUnlisted(value) {
-    if (typeof value === 'string') return value.replace(/[/]p[/][A-Za-z0-9_-]{22}(?![A-Za-z0-9_-])/g, '/p/unlisted')
+
+  // An address of ours that is not a measured page is not sent: the five shapes of a measured page (Home, Latest, About, a
+  // profile, a post's number) are the allowlist, and any other address of ours in an event, however it got there, becomes the
+  // bare origin. A page with a token in its address (claim, sign-in, connect, unsubscribe, OAuth) is opened from by links to
+  // measured pages, so it is the referrer of their first pageview; an unlisted page is the same. Whatever the address, its
+  // query and fragment are dropped (Home's place mark, a cursor, an OAuth state). A relative /p/<key> that survives inside
+  // some string (a link's href) loses its key. Other sites' referrers are PostHog's to keep as they are.
+  function hideSecrets(value) {
+    if (typeof value === 'string') {
+      return value
+        .replace(/https:[/][/]splown[.]com(?![A-Za-z0-9.:@-])(?:[/?#][^\s"'<>]*)?/g, ownAddress)
+        .replace(/[/]p[/][A-Za-z0-9_-]{22}(?![A-Za-z0-9_-])/g, '/p/unlisted')
+    }
     if (value && typeof value === 'object') {
-      for (var name in value) if (Object.prototype.hasOwnProperty.call(value, name)) value[name] = hideUnlisted(value[name])
+      for (var name in value) if (Object.prototype.hasOwnProperty.call(value, name)) value[name] = hideSecrets(value[name])
     }
     return value
+  }
+  function ownAddress(address) {
+    var path = '/'
+    try { path = new URL(address).pathname } catch (e) {}
+    return 'https://splown.com' + (/^[/](?:latest|about|@[A-Za-z0-9_]+|p[/][0-9]{1,15})?$/.test(path) ? path : '/')
   }
 
   // The splash closes with a form post (src/web.ts, /welcome) that works with no script. With script the same cookie is set

@@ -274,15 +274,16 @@ describe('the pages that show an artifact', () => {
 
   test('every page carries a policy that allows script from this origin only, and frames only the artifact host', async () => {
     const { w, id } = await withArtifact()
-    for (const path of ['/', `/p/${id}`, `/p/${id}/full`, `/p/${id}/report`, '/@maker', '/nope']) {
+    // The measured pages also allow PostHog's address (test/measure.test.ts); the others allow this origin alone.
+    for (const [path, measured] of [['/', true], [`/p/${id}`, true], [`/p/${id}/full`, false], [`/p/${id}/report`, false], ['/@maker', true], ['/nope', false]] as const) {
       const res = await w.get(path)
       const csp = res.headers.get('content-security-policy')!
-      expect(csp).toBe(pageCsp(ARTIFACT_ORIGIN))
+      expect(csp).toBe(pageCsp(ARTIFACT_ORIGIN, measured))
       expect(csp).toContain("default-src 'none'")
       expect(csp).toContain(`frame-src ${ARTIFACT_ORIGIN};`)
       expect(csp).not.toContain("frame-src 'self'")
-      // Script from this origin and the measurement proxy only: never inline, never another host (the one file is /app.js, src/pwa.ts; test/measure.test.ts pins the proxy).
-      expect(csp).toContain("script-src 'self' https://m.zabaca.com;")
+      // Script from this origin, and on a measured page PostHog's address, only: never inline, never another host (the one file is /app.js, src/pwa.ts).
+      expect(csp).toContain(measured ? "script-src 'self' https://m.zabaca.com;" : "script-src 'self';")
       expect(csp).not.toMatch(/unsafe-eval|script-src[^;]*(unsafe|blob:|data:|\*)/)
       expect(csp).toContain("frame-ancestors 'none'")
       expect(res.text.toLowerCase().replace('<script src="/app.js" defer></script>', '')).not.toContain('<script')

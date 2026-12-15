@@ -1,4 +1,4 @@
-// Measurement (docs/adr/0019-public-pages-are-measured-anonymously-with-posthog-through-zabacas-proxy.md) in real Chromium, against a running local Worker
+// Measurement (docs/adr/0019-public-pages-are-measured-with-posthog-by-browser-not-by-person.md) in real Chromium, against a running local Worker
 // (`bun run dev`, then `bun scripts/demo.ts`). It checks, under the real page policy, that PostHog's array.js runs with no
 // violation, what an event carries, and that private pages and any other origin send nothing.
 //
@@ -36,10 +36,10 @@ async function signIn() {
   await page.goto(readFileSync(newest, 'utf8').match(/http:\/\/localhost:\d+\/signin\/\S+/)![0])
   await page.waitForSelector('input[name=handle]')
   await page.fill('input[name=name]', 'Measure Person')
-  await page.fill('input[name=handle]', `measure_${Date.now() % 100000}`)
+  const handle = `measure_${Date.now() % 100000}`
+  await page.fill('input[name=handle]', handle)
   await page.click('button[type=submit]')
   await page.waitForURL('**/me*')
-  const handle = (await page.inputValue('input[name=handle]').catch(() => '')) || ''
   const cookies = await ctx.cookies()
   await ctx.close()
   return { cookies, handle }
@@ -61,7 +61,7 @@ function events(body: Buffer | null): any[] {
 }
 
 /** A browser context whose https://splown.com is the local Worker and whose https://m.zabaca.com sends nothing out. */
-async function production(cookies: { name: string; value: string }[] = []) {
+async function production(cookies: { name: string; value: string }[] = [], extraHeaders: (path: string) => Record<string, string> = () => ({})) {
   // PostHog drops every event from a browser that says HeadlessChrome or navigator.webdriver, as a bot's; here events are the thing being checked.
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36' })
   await ctx.addInitScript(() => Object.defineProperty(navigator, 'webdriver', { get: () => false }))
@@ -77,7 +77,7 @@ async function production(cookies: { name: string; value: string }[] = []) {
     const answer = await fetch(base + url.pathname + url.search, { method: request.method(), headers, body: request.postDataBuffer() ? new Uint8Array(request.postDataBuffer()!) : undefined, redirect: 'manual' })
     const out: Record<string, string> = {}
     answer.headers.forEach((v, k) => k !== 'set-cookie' && k !== 'content-encoding' && k !== 'content-length' && (out[k] = v))
-    await route.fulfill({ status: answer.status, headers: out, body: Buffer.from(await answer.arrayBuffer()) })
+    await route.fulfill({ status: answer.status, headers: { ...out, ...extraHeaders(url.pathname) }, body: Buffer.from(await answer.arrayBuffer()) })
   })
   await ctx.route(`${PROXY}/**`, async (route) => {
     const request = route.request()
@@ -126,12 +126,19 @@ const pageviews = (sent: Sent[]) => flat(sent).filter((e) => e.event === '$pagev
     await page.close()
   }
   check(proxyGets.every((p) => p.startsWith('/static/') || p.startsWith('/array/')), `scripts loaded only from the proxy's own paths (${[...new Set(proxyGets)].join(', ')})`)
+  // A visitor keeps autocapture: a click on a public control is one event.
+  sent.length = 0
+  const { page } = await visit(ctx, 'https://splown.com/about')
+  await page.locator('a.menubtn').click()
+  await page.waitForTimeout(4500)
+  const clicks = flat(sent).filter((e) => e.event === '$autocapture')
+  check(clicks.length === 1 && /menubtn/.test(JSON.stringify(clicks[0].properties.$elements ?? '')), `a visitor's click on the menu button is captured (${clicks.length} click events)`)
   await ctx.close()
 }
 
-// 2. A signed-in person: the boolean is true and nothing names them; their own links and the reply box are not captured.
+// 2. A signed-in person: signed_in is true, and nothing but pageviews and pageleaves is sent, so no click on any control names them.
 {
-  const { cookies } = await signIn()
+  const { cookies, handle } = await signIn()
   const { ctx, sent } = await production(cookies.filter((c) => /session/.test(c.name)))
   const { page, violations } = await visit(ctx, `https://splown.com${post}`)
   const views = pageviews(sent)
@@ -140,18 +147,26 @@ const pageviews = (sent: Sent[]) => flat(sent).filter((e) => e.event === '$pagev
   const reply = page.locator('textarea[name=text]')
   check((await reply.count()) === 1, 'signed in: the reply box is on the page')
   await reply.fill('a private reply, typed but never sent')
-  // Clicks that stay on the page, so the browser does not leave before PostHog's queue is sent: the menu button (a public control,
-  // which must be captured) and the person's own links (which must not be).
-  await page.evaluate(() => document.querySelectorAll('a.me, a.bell').forEach((a) => a.addEventListener('click', (e) => e.preventDefault())))
+  // Clicks that stay on the page, so the browser does not leave before PostHog's queue is sent.
+  await page.evaluate(() => document.querySelectorAll('a.me, a.bell, a.menubtn').forEach((a) => a.addEventListener('click', (e) => e.preventDefault())))
   await page.locator('a.me').click()
   if ((await page.locator('a.bell').count()) > 0) await page.locator('a.bell').click()
   await page.locator('a.menubtn').click()
-  await page.waitForTimeout(4500)
+  // Their own profile: "Edit your profile" is shown to them and to nobody else, so a click on it would say who they are.
+  const own = await visit(ctx, `https://splown.com/@${handle}`)
+  const edit = own.page.locator('a:has-text("Edit your profile")')
+  check((await edit.count()) === 1, 'signed in: their own profile shows "Edit your profile"')
+  await own.page.evaluate(() => document.querySelectorAll('a').forEach((a) => a.addEventListener('click', (e) => e.preventDefault())))
+  await edit.click()
+  await own.page.locator('a.menubtn').click()
+  await own.page.waitForTimeout(4500)
+  const kinds = [...new Set(flat(sent).map((e) => e.event))].sort()
+  check(kinds.every((k) => k === '$pageview' || k === '$pageleave'), `signed in: only pageviews and pageleaves were sent (${kinds.join(', ')})`)
   const everything = JSON.stringify(flat(sent))
-  const captured = flat(sent).filter((e) => e.event === '$autocapture')
-  check(captured.length === 1 && /menubtn/.test(JSON.stringify(captured[0].properties.$elements ?? '')), `autocapture saw the menu button and neither of the person's own links (${captured.length} click events)`)
   check(!/a private reply/.test(everything), 'what was typed in the reply box is in no event')
-  check(!/Your account|measure_\d+|Measure Person/.test(everything), 'no event names the person (handle, name or account link)')
+  // The address and title of a profile page name that profile's owner, whoever looks at it; that is the page, not the reader.
+  const apart = JSON.stringify(flat(sent), (key, value) => (/url|path|^title$/i.test(key) ? undefined : value))
+  check(!/Your account|Edit your profile|measure_\d+|Measure Person/.test(apart), 'no other property names the person (handle, name, account link or the control only they see)')
   await ctx.close()
 }
 
@@ -190,7 +205,57 @@ const pageviews = (sent: Sent[]) => flat(sent).filter((e) => e.event === '$pagev
   const views = pageviews(sent)
   check(views.length === 1 && views[0].properties.$current_url === 'https://splown.com/', 'the public page opened from it is measured once')
   check(!JSON.stringify(flat(sent)).includes(address), 'and no event holds the unlisted address (it was the referrer)')
-  check(views[0]?.properties.$referrer === 'https://splown.com/p/unlisted', `$referrer lost the key (${views[0]?.properties.$referrer})`)
+  check(views[0]?.properties.$referrer === 'https://splown.com/', `$referrer is the bare origin (${views[0]?.properties.$referrer})`)
+  await ctx.close()
+}
+
+// 3c. A page with a token in its address (the claim link), and the first pageview of a measured page opened from it.
+{
+  const registered = (await (await fetch(`${base}/api/register`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ handle: `claim${Date.now() % 1e6}`, name: 'Claim Maker', bio: 'x' }) })).json()) as any
+  const claim = new URL(registered.claim_url).pathname
+  const token = claim.split('/').pop()!
+  // As served (strict-origin), and with the policy this page used to send (same-origin, which hands the browser's next page the whole
+  // address): the second is the reviewer's reproduction, and the event must be clean either way.
+  const policies: [string, (path: string) => Record<string, string>][] = [['as served', () => ({})], ['forced to the old same-origin policy', (path): Record<string, string> => (path.startsWith('/claim/') ? { 'referrer-policy': 'same-origin' } : {})]]
+  for (const [label, headers] of policies) {
+    const { ctx, sent } = await production([], headers)
+    const page = await ctx.newPage()
+    await page.goto(`https://splown.com${claim}`, { waitUntil: 'load' })
+    await page.locator('footer a[href="/about"]').click()
+    await page.waitForURL('https://splown.com/about')
+    const referrer = await page.evaluate(() => document.referrer)
+    await page.waitForTimeout(4500)
+    const views = pageviews(sent)
+    check(label === 'as served' ? !referrer.includes(token) : referrer.includes(token), `claim page, ${label}: the browser's referrer ${label === 'as served' ? 'holds no token' : 'does hold the token (the leak to guard against)'} (${referrer.replace(token, '<token>')})`)
+    check(views.length === 1 && !JSON.stringify(flat(sent)).includes(token), `claim page, ${label}: no event holds the token`)
+    check(views[0]?.properties.$referrer === 'https://splown.com/' && views[0]?.properties.$session_entry_referrer === 'https://splown.com/', `claim page, ${label}: $referrer and $session_entry_referrer are the bare origin (${views[0]?.properties.$referrer}, ${views[0]?.properties.$session_entry_referrer})`)
+    // The token stays in PostHog's own storage (below) and rides along as the session's entry referrer: a later page in the same session must be clean too.
+    await page.goto('https://splown.com/latest', { waitUntil: 'load' })
+    await page.waitForTimeout(4500)
+    check(pageviews(sent).length === 2 && !JSON.stringify(flat(sent)).includes(token), `claim page, ${label}: the next pageview of the same session is clean too (${pageviews(sent).map((v) => v.properties.$session_entry_referrer).join(', ')})`)
+    const stored = await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))
+    const holders = await page.evaluate((t) => [...Object.keys(localStorage).filter((k) => localStorage[k]!.includes(t)).map((k) => `localStorage ${k}`), ...Object.keys(sessionStorage).filter((k) => sessionStorage[k]!.includes(t)).map((k) => `sessionStorage ${k}`)], token)
+    console.log(`info ${label}: PostHog's own storage ${stored.includes(token) ? 'DOES' : 'does not'} hold the token${holders.length ? ` (${holders.join(', ')})` : ''}`)
+    await ctx.close()
+  }
+  // The form on that page still works under strict-origin: Chromium sends Origin on the post (the local origin is the app's own here).
+  const ctx = await browser.newContext()
+  const form = await ctx.newPage()
+  await form.goto(`${base}${claim}`)
+  await form.fill('input[name=email]', `claim${Date.now()}@example.org`)
+  await form.click('button[type=submit]')
+  await form.waitForLoadState('load')
+  check(!/cross_site|can only be sent from this site/.test(await form.content()), 'claim page: its form is accepted under strict-origin (Origin is still sent)')
+  await ctx.close()
+}
+
+// 3d. A crafted link that asks PostHog's toolbar to load: the project key is public, so anyone can write the fragment.
+{
+  const fragment = encodeURIComponent(JSON.stringify({ action: 'ph_authorize', token: 'phc_qdMfDqABeKmiADpXrkpyen5EYaFeMckd2333WNk5RYNy', temporaryToken: 'x', actionId: null, userIntent: 'add-action', toolbarVersion: 'toolbar', apiURL: PROXY, dataAttributes: [], featureFlags: {} }))
+  const { ctx, sent, proxyGets } = await production()
+  const { page } = await visit(ctx, `https://splown.com/about#__posthog=${fragment}`)
+  check(!proxyGets.some((p) => /toolbar/.test(p)) && (await page.locator('#__POSTHOG_TOOLBAR__').count()) === 0, `a crafted #__posthog link does not load the toolbar (${[...new Set(proxyGets)].join(', ')})`)
+  check(pageviews(sent).length === 1, 'and the pageview of that page is still sent')
   await ctx.close()
 }
 

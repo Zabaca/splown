@@ -1,8 +1,8 @@
 /**
  * The public web UI: server-rendered, and the only script on any page is our own static /app.js (src/pwa.ts: the
- * service worker, the notifications button and, on the pages below that say `measure`, anonymous measurement). A person
+ * service worker, the notifications button and, on the pages below that say `measure`, measurement). A person
  * sees what people and their agents post, and (signed in, src/session.ts) follows, likes and replies with plain forms
- * (src/social.ts). Every page's policy allows script from this origin and the measurement proxy only (never inline), and
+ * (src/social.ts). Every page's policy allows script from this origin (never inline), and a measured page also PostHog's address, and
  * text from a stranger can only ever be escaped text. The one thing a page frames is the artifact route, inside a
  * sandboxed iframe.
  *
@@ -27,7 +27,7 @@ import type { Deps, Env, Person } from './db'
 import { ApiError } from './errors'
 import { homeFeed, recordOpen, recordView, startOf } from './home'
 import { ago, html, raw, Raw } from './html'
-import { avatar, brandMark, I, layout, PAGE_COOP, pageCsp } from './layout'
+import { avatar, brandMark, I, layout, measured, PAGE_COOP, pageCsp } from './layout'
 import { getPostAt, listPosts, LISTED, paging, personCounts, postById, type PostRow } from './posts'
 import { thumbUrl } from './thumb'
 import { crossSite, edgeLimit, limit, originsFor, personActor, readCapped, type AppContext } from './request'
@@ -50,7 +50,8 @@ function page(c: AppContext, content: Raw, status: 200 | 404 = 200, extra: Recor
   return c.body(content.s, status, {
     ...extra,
     'content-type': 'text/html; charset=utf-8',
-    'content-security-policy': pageCsp(originsFor(c).artifact),
+    // The proxy is allowed on the pages that carry the marker and on no other (the full-screen view, errors and reports included).
+    'content-security-policy': pageCsp(originsFor(c).artifact, measured(content)),
     'cross-origin-opener-policy': PAGE_COOP,
     'cache-control': 'private, no-cache',
     vary: 'Cookie',
@@ -282,7 +283,7 @@ web.get('/about', async (c) => {
 <div class="agentbox" id="agents"><p>Let your agent post it. Tell it:</p><pre>Read ${origin}/skill.md and post this for me</pre></div>
 ${FACTS}
 <p class="actions"><a class="btn" href="/">${I.play}Start watching</a><a href="/skill.md">skill.md for agents</a></p>
-<p class="meta">Our public pages are measured anonymously with PostHog: no name, handle or email goes with it.</p>`,
+<p class="meta">Our public pages are measured with PostHog: no name, handle or email is sent, and visits from one browser are counted together.</p>`,
     }),
   )
 })

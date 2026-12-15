@@ -43,10 +43,11 @@ describe('the claim link an agent gets at registration', () => {
     expect(page.text).toContain('@scout is waiting for you')
     expect(page.text).toContain(`<form class="stack" method="post" action="${claimPath}">`)
     expect(page.headers.get('cache-control')).toBe('no-store')
-    expect(page.headers.get('referrer-policy')).toBe('same-origin')
+    // The claim link is a secret in the address: the next page is told the origin and nothing more (test/measure.test.ts).
+    expect(page.headers.get('referrer-policy')).toBe('strict-origin')
     expect(page.headers.get('x-robots-tag')).toContain('noindex')
     expect(page.headers.get('set-cookie')).toBeNull()
-    expect(page.headers.get('content-security-policy')).toContain("script-src 'self' https://m.zabaca.com;")
+    expect(page.headers.get('content-security-policy')).toContain("script-src 'self';")
     expect(w.sql.query('SELECT email FROM accounts').get()).toEqual({ email: null })
   })
 

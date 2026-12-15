@@ -37,14 +37,27 @@ export async function signedIn(c: AppContext): Promise<Me | null> {
 
 export const asViewer = (me: Me | null) => (me ? { handle: me.handle, name: me.name, unread: me.unread } : null)
 
-/** Everything private to one person: never indexed or cached; the referrer policy is `same-origin`, never `no-referrer` (that makes a browser send `Origin: null` on our own forms). */
+/**
+ * Pages whose address is a secret: a link mailed to someone (claim, sign-in, connect, unsubscribe) or an authorization request
+ * (its `state` and PKCE challenge are in the query). Their header, rail and footer link to public pages, and the browser tells
+ * those pages where it came from.
+ */
+const SECRET_ADDRESS = /^\/(?:claim|signin|connect|unsubscribe)\/|^\/oauth\/authorize(?:\/|$)/
+export const hasSecretAddress = (path: string) => SECRET_ADDRESS.test(path)
+
+/**
+ * Everything private to one person: never indexed or cached. The referrer policy is `same-origin` (a full address to our own
+ * pages, nothing to anyone else), and `strict-origin` for a page with a secret address: the next page is told only that the
+ * reader came from splown.com. Never `no-referrer`: it makes a browser send `Origin: null` on our own forms, and `assertOwnForm`
+ * refuses every one. `strict-origin` leaves `Origin` alone, so those forms work.
+ */
 export function privatePage(c: AppContext, content: Raw, status: number = 200, extra: Record<string, string> = {}) {
   return c.body(content.s, status as 200, {
     'content-type': 'text/html; charset=utf-8',
     'content-security-policy': pageCsp(originsFor(c).artifact),
     'cache-control': 'no-store',
     'x-robots-tag': 'noindex, nofollow',
-    'referrer-policy': 'same-origin',
+    'referrer-policy': hasSecretAddress(c.req.path) ? 'strict-origin' : 'same-origin',
     ...extra,
   })
 }
