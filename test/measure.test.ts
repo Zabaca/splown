@@ -1,4 +1,4 @@
-// Measuring public pages with PostHog through Zabaca's proxy (docs/adr/0019-public-pages-are-measured-with-posthog-by-browser-not-by-person.md):
+// Measuring public pages with PostHog, loaded from m.zabaca.com (PostHog's reverse proxy) (docs/adr/0019-public-pages-are-measured-with-posthog-by-browser-not-by-person.md):
 // the one origin the policy gained, which pages say "measure me", what the one script does and refuses to do, and that
 // the artifact host is untouched.
 import { describe, expect, test } from 'bun:test'
@@ -337,6 +337,12 @@ describe('a page with a secret in its address is never the referrer of a measure
     for (const other of ['https://splown.com/me', 'https://splown.com/activity', 'https://splown.com/moderation', 'https://splown.com/login', 'https://splown.com/p/12/report', 'https://splown.com/p/12/full', 'https://splown.com/skill.md']) {
       expect(clean(other), other).toBe('https://splown.com/')
     }
+    // The same address written another way: another scheme, case, a port, a trailing dot.
+    for (const written of ['https://splown.com:443/claim/claim_secret', 'HTTPS://SPLOWN.COM/claim/claim_secret', 'http://splown.com/connect/connect_secret?x=1', 'https://splown.com./signin/sign_secret', 'https://Splown.Com:8443/unsubscribe/unsub_secret#f']) {
+      expect(clean(written), written).toBe('https://splown.com/')
+    }
+    expect(clean('HTTPS://SPLOWN.COM:443/about?x=1')).toBe('https://splown.com/about')
+    expect(clean('https://splown.com@evil.example/claim/x')).toBe('https://splown.com@evil.example/claim/x')
     // A string with an address of ours inside it, and a lookalike host.
     expect(clean('x https://splown.com/claim/claim_secret y')).toBe('x https://splown.com/ y')
     expect(clean('https://splown.com.evil.example/claim/x')).toBe('https://splown.com.evil.example/claim/x')

@@ -263,12 +263,14 @@ export const APP_JS = String.raw`// splown's page script: registers the service 
   // profile, a post's number) are the allowlist, and any other address of ours in an event, however it got there, becomes the
   // bare origin. A page with a token in its address (claim, sign-in, connect, unsubscribe, OAuth) is opened from by links to
   // measured pages, so it is the referrer of their first pageview; an unlisted page is the same. Whatever the address, its
-  // query and fragment are dropped (Home's place mark, a cursor, an OAuth state). A relative /p/<key> that survives inside
-  // some string (a link's href) loses its key. Other sites' referrers are PostHog's to keep as they are.
+  // query and fragment are dropped (Home's place mark, a cursor, an OAuth state). Our address is matched however it is written
+  // (either scheme, any case, a port, a trailing dot). A relative /p/<key> that survives inside some string (a link's href)
+  // loses its key; other relative paths and percent-encoded addresses are not looked for (docs/follow-ups.md). Other sites'
+  // referrers are PostHog's to keep as they are.
   function hideSecrets(value) {
     if (typeof value === 'string') {
       return value
-        .replace(/https:[/][/]splown[.]com(?![A-Za-z0-9.:@-])(?:[/?#][^\s"'<>]*)?/g, ownAddress)
+        .replace(/https?:[/][/]splown[.]com[.]?(?::[0-9]+)?(?![A-Za-z0-9.:@-])(?:[/?#][^\s"'<>]*)?/gi, ownAddress)
         .replace(/[/]p[/][A-Za-z0-9_-]{22}(?![A-Za-z0-9_-])/g, '/p/unlisted')
     }
     if (value && typeof value === 'object') {

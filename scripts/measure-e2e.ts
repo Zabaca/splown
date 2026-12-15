@@ -3,8 +3,15 @@
 // violation, what an event carries, and that private pages and any other origin send nothing.
 //
 // The page is loaded at https://splown.com (the only origin that measures) by answering that host's requests from the local
-// Worker, and https://m.zabaca.com is answered here too: its scripts are fetched for real (a GET changes nothing there), but
-// nothing that sends an event ever leaves this machine, so a check does not put numbers in James's project.
+// Worker. Nothing is meant to reach PostHog, and two things keep it so, because Playwright's request interception alone does
+// not (a beacon sent as a page closes can skip it, and one did reach the network in a run that relied on it):
+//   - Chromium is started with host-resolver rules that make m.zabaca.com, every posthog.com host and every proxyhog.com host
+//     unresolvable, so the browser itself can reach none of them. A first check opens a bare page and tries each; if any answers,
+//     the script stops before it does anything.
+//   - the page's requests to those hosts are answered by this script (a GET of array.js is fetched here, once, by this process,
+//     which is a read of a script and no event; every POST is read and answered 200), and at the end the script fails unless every
+//     request it saw to those hosts was answered by itself or failed to resolve.
+// What it still does not do: show what a beacon that Playwright does not see would have carried (it cannot leave, so it is lost).
 // Usage: bun scripts/measure-e2e.ts [base url, default http://localhost:4836]
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -20,12 +27,67 @@ const check = (ok: boolean, what: string) => {
   if (!ok) failures.push(what)
 }
 
-// The new headless Chromium: the old one's client hints say HeadlessChrome (PostHog's bot filter reads them).
-const browser = await chromium.launch({ channel: 'chromium' })
+// The new headless Chromium: the old one's client hints say HeadlessChrome (PostHog's bot filter reads them). The page is made to
+// look like an ordinary Chrome below, so that PostHog does not drop its events and they can be read; the host rules are what
+// make that safe.
+const POSTHOG_HOST = /(^|\.)(zabaca\.com|posthog\.com|proxyhog\.com)$/
+const browser = await chromium.launch({ channel: 'chromium', args: ['--host-resolver-rules=MAP m.zabaca.com ~NOTFOUND, MAP *.posthog.com ~NOTFOUND, MAP *.proxyhog.com ~NOTFOUND'] })
+
+// First, prove the rules hold: a bare page, no interception, asks each host and none may answer.
+{
+  const ctx = await browser.newContext()
+  const page = await ctx.newPage()
+  await page.goto('about:blank')
+  for (const host of ['m.zabaca.com', 'us.i.posthog.com', 'us-assets.i.posthog.com', 'fa7ae13af6ba6d5cd35f.cf-prod-us-proxy.proxyhog.com']) {
+    const reached = await page.evaluate((url) => fetch(url, { mode: 'no-cors' }).then(() => true, () => false), `https://${host}/static/array.js`)
+    if (reached) {
+      console.log(`FAIL the browser can reach ${host}; stopping before anything is sent`)
+      process.exit(1)
+    }
+  }
+  console.log('PASS the browser cannot resolve m.zabaca.com, posthog.com or proxyhog.com hosts at all')
+  await ctx.close()
+}
+
+/** Every request any page made to a PostHog host, whether this script answered it, and whether it failed to resolve. */
+const watched: { url: string; method: string; answered: boolean; failed: boolean }[] = []
+const answered = new WeakSet<object>()
+function watch(ctx: BrowserContext) {
+  const seen = new Map<object, (typeof watched)[number]>()
+  ctx.on('request', (r) => {
+    if (!POSTHOG_HOST.test(new URL(r.url()).hostname)) return
+    const entry = { url: r.url(), method: r.method(), answered: false, failed: false }
+    seen.set(r, entry)
+    watched.push(entry)
+  })
+  ctx.on('requestfinished', (r) => seen.has(r) && (seen.get(r)!.answered = answered.has(r)))
+  ctx.on('requestfailed', (r) => seen.has(r) && (seen.get(r)!.failed = true))
+  // PostHog sends what it has queued as a page is left. Leave every page first, and wait, so the fate of that request is seen
+  // before the context goes (a request still open when the context closes would count as neither answered nor failed).
+  const close = ctx.close.bind(ctx)
+  ctx.close = async () => {
+    for (const page of ctx.pages()) await page.goto('about:blank').catch(() => {})
+    await new Promise((resolve) => setTimeout(resolve, 800))
+    await close()
+  }
+}
+
+/** A script from the proxy, fetched once by this process (a plain GET) and handed to the page from memory. */
+const scripts = new Map<string, { status: number; type: string; body: Buffer }>()
+async function script(pathAndQuery: string) {
+  let found = scripts.get(pathAndQuery)
+  if (!found) {
+    const res = await fetch(PROXY + pathAndQuery)
+    found = { status: res.status, type: res.headers.get('content-type') ?? 'application/javascript', body: Buffer.from(await res.arrayBuffer()) }
+    scripts.set(pathAndQuery, found)
+  }
+  return found
+}
 
 /** A person, signed in through the real pages; the cookie it leaves is carried to the production origin below. */
 async function signIn() {
   const ctx = await browser.newContext()
+  watch(ctx)
   const page = await ctx.newPage()
   await page.goto(`${base}/login`)
   await page.fill('input[name=email]', `measure${Date.now()}@example.org`)
@@ -60,7 +122,7 @@ function events(body: Buffer | null): any[] {
   }
 }
 
-/** A browser context whose https://splown.com is the local Worker and whose https://m.zabaca.com sends nothing out. */
+/** A browser context whose https://splown.com is the local Worker and whose PostHog hosts are answered by this script (and cannot be resolved by the browser at all). */
 async function production(cookies: { name: string; value: string }[] = [], extraHeaders: (path: string) => Record<string, string> = () => ({})) {
   // PostHog drops every event from a browser that says HeadlessChrome or navigator.webdriver, as a bot's; here events are the thing being checked.
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36' })
@@ -69,6 +131,7 @@ async function production(cookies: { name: string; value: string }[] = [], extra
   const proxyGets: string[] = []
   const hosts = new Set<string>()
   ctx.on('request', (r) => hosts.add(new URL(r.url()).host))
+  watch(ctx)
   await ctx.route('https://splown.com/**', async (route) => {
     // Playwright's own route.fetch cannot change the scheme, so the local Worker is asked directly and its answer handed back as it is.
     const request = route.request()
@@ -81,9 +144,12 @@ async function production(cookies: { name: string; value: string }[] = [], extra
   })
   await ctx.route(`${PROXY}/**`, async (route) => {
     const request = route.request()
+    answered.add(request)
     if (request.method() === 'GET') {
-      proxyGets.push(new URL(request.url()).pathname)
-      return route.continue()
+      const url = new URL(request.url())
+      proxyGets.push(url.pathname)
+      const found = await script(url.pathname + url.search)
+      return route.fulfill({ status: found.status, contentType: found.type, body: found.body, headers: { 'access-control-allow-origin': '*' } })
     }
     sent.push({ url: request.url(), events: events(request.postDataBuffer()) })
     return route.fulfill({ status: 200, contentType: 'application/json', body: '{"status":1}', headers: { 'access-control-allow-origin': '*' } })
@@ -240,6 +306,7 @@ const pageviews = (sent: Sent[]) => flat(sent).filter((e) => e.event === '$pagev
   }
   // The form on that page still works under strict-origin: Chromium sends Origin on the post (the local origin is the app's own here).
   const ctx = await browser.newContext()
+  watch(ctx)
   const form = await ctx.newPage()
   await form.goto(`${base}${claim}`)
   await form.fill('input[name=email]', `claim${Date.now()}@example.org`)
@@ -264,12 +331,15 @@ const pageviews = (sent: Sent[]) => flat(sent).filter((e) => e.event === '$pagev
   const ctx = await browser.newContext()
   const hosts = new Set<string>()
   ctx.on('request', (r) => hosts.add(new URL(r.url()).host))
+  watch(ctx)
   const { page } = await visit(ctx, `${base}${post}`)
   check(!(await page.evaluate(() => 'posthog' in window)) && !hosts.has('m.zabaca.com'), `${base}${post}: not measured on a development origin`)
   await ctx.close()
 }
 
 await browser.close()
+const escaped = watched.filter((w) => !w.answered && !w.failed)
+check(escaped.length === 0, `every request to m.zabaca.com, posthog.com and proxyhog.com hosts (${watched.length}: ${watched.filter((w) => w.answered).length} answered by this script, ${watched.filter((w) => !w.answered && w.failed).length} failed to resolve) was answered by this script or failed to resolve${escaped.length ? `: ${escaped.map((w) => `${w.method} ${w.url}`).join(', ')}` : ''}`)
 if (failures.length) {
   console.log(`\n${failures.length} FAIL`)
   process.exit(1)
