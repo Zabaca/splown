@@ -3,7 +3,7 @@
 // Nothing here is ever deleted, and nobody but the operator's own signed-in session can see or do any of it.
 import { describe, expect, test } from 'bun:test'
 import { LIMITS, WINDOW_SECONDS } from '../src/limits'
-import { ALERT_EVERY_MS, MODERATION_REASON_MAX, postNumber } from '../src/moderation'
+import { ALERT_EVERY_MS, MODERATION_REASON_MAX, postTarget } from '../src/moderation'
 import { harness, ORIGIN, T0, type World } from './harness'
 
 const OPERATOR = 'boss@example.org'
@@ -391,12 +391,13 @@ describe('the operator hides and restores a post, with the reason kept and nothi
     for (const post of ['', 'two', '-1', `${ORIGIN}/@ada`, '1 OR 1=1']) {
       expect((await w.form('/moderation/hide', { post, reason: 'Not a post.' }, { cookie: boss.cookie })).status).toBe(400)
     }
-    expect(postNumber('12')).toBe(12)
-    expect(postNumber('https://splown.com/p/12/')).toBe(12)
-    expect(postNumber('/p/12')).toBe(12)
-    expect(postNumber('0')).toBeNull()
-    expect(postNumber('12abc')).toBeNull()
-    expect(postNumber(null)).toBeNull()
+    expect(postTarget('12')).toEqual({ id: 12 })
+    expect(postTarget('https://splown.com/p/12/')).toEqual({ id: 12 })
+    expect(postTarget('/p/12')).toEqual({ id: 12 })
+    expect(postTarget('0')).toBeNull()
+    expect(postTarget('12abc')).toBeNull()
+    expect(postTarget(null)).toBeNull()
+    expect(postTarget('https://splown.com/p/AAAAAAAAAAAAAAAAAAAAAA/')).toEqual({ key: 'AAAAAAAAAAAAAAAAAAAAAA' })
   })
 
   test('a reply is hidden and restored the same way, and its page stays up', async () => {

@@ -143,7 +143,7 @@ export async function verifyVapid(header: string) {
   return { claims: json(p), header: json(h), key: k }
 }
 
-export function harness(opts: { multiplier?: string; edge?: Pick<Env, 'RL_REGISTER' | 'RL_POST' | 'RL_REPORT' | 'RL_MAIL'>; mail?: 'ok' | 'refuse' | 'none'; /** The operator's address (OPERATOR_EMAIL); unset, there is no operator. */ operator?: string; /** Cloudflare's error code to refuse one message with (as the binding throws it), or nothing to take it. */ mailCode?: (message: Outgoing) => string | undefined; background?: boolean; hold?: Promise<void>; vapid?: string; push?: PushPort } = {}) {
+export function harness(opts: { multiplier?: string; /** HERO_POST_ID: the post the splash plays. */ hero?: string; edge?: Pick<Env, 'RL_REGISTER' | 'RL_POST' | 'RL_REPORT' | 'RL_MAIL'>; mail?: 'ok' | 'refuse' | 'none'; /** The operator's address (OPERATOR_EMAIL); unset, there is no operator. */ operator?: string; /** Cloudflare's error code to refuse one message with (as the binding throws it), or nothing to take it. */ mailCode?: (message: Outgoing) => string | undefined; background?: boolean; hold?: Promise<void>; vapid?: string; push?: PushPort } = {}) {
   let clock = T0
   let ipCounter = 0
   const local = openLocalD1()
@@ -166,7 +166,7 @@ export function harness(opts: { multiplier?: string; edge?: Pick<Env, 'RL_REGIST
   const counted = { statements: 0, atDefer: -1 }
   const db: Env['DB'] = { prepare: (sql) => (counted.statements++, local.d1.prepare(sql)), batch: (stmts) => local.d1.batch(stmts) }
   const r2 = fakeBucket()
-  const env: Env = { DB: db, ARTIFACTS: r2.bucket, APP_ORIGIN: ORIGIN, ARTIFACT_ORIGIN, RATE_LIMIT_MULTIPLIER: opts.multiplier, EMAIL: binding, VAPID_PRIVATE_KEY: opts.vapid, OPERATOR_EMAIL: opts.operator, ...opts.edge }
+  const env: Env = { DB: db, ARTIFACTS: r2.bucket, APP_ORIGIN: ORIGIN, ARTIFACT_ORIGIN, RATE_LIMIT_MULTIPLIER: opts.multiplier, EMAIL: binding, VAPID_PRIVATE_KEY: opts.vapid, OPERATOR_EMAIL: opts.operator, HERO_POST_ID: opts.hero, ...opts.edge }
   const app = createApp({ now: () => clock, push: opts.push })
   /** With `background`, requests get an execution context whose waitUntil work waits for `flush()`, as in the Worker; without, there is none and such work runs before the reply. */
   const pending: Promise<unknown>[] = []

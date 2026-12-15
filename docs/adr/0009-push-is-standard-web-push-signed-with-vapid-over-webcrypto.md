@@ -24,7 +24,7 @@ stdout is only the private key, stderr the public half; nothing is written to a 
 
 ## The installable app
 
-`/manifest.webmanifest`, icons generated into `src/icons.ts` by `scripts/icons.ts` (nothing is a stored file) and iOS meta tags make splown installable. `/sw.js` (scope `/`) answers a failed page navigation with `/offline` and handles `push`, `notificationclick` and `pushsubscriptionchange`. It **caches no page and touches no request but navigations**, so `/api`, `/mcp`, `/oauth`, sign-in, cookies and artifact frames never pass through a cache. `/app.js` registers it and is the only script of ours on any page (on public pages it also starts PostHog's own script from Zabaca's proxy, ADR 0018). The page policy's `img-src` includes `'self'` because Chrome checks the manifest's icons against it and otherwise refuses to install (found by `scripts/pwa-e2e.ts`).
+`/manifest.webmanifest`, icons generated into `src/icons.ts` by `scripts/icons.ts` (nothing is a stored file) and iOS meta tags make splown installable. `/sw.js` (scope `/`) answers a failed page navigation with `/offline` and handles `push`, `notificationclick` and `pushsubscriptionchange`. It **caches no page and touches no request but navigations**, so `/api`, `/mcp`, `/oauth`, sign-in, cookies and artifact frames never pass through a cache. `/app.js` registers it and is the only script of ours on any page (on public pages it also starts PostHog's own script from Zabaca's proxy, ADR 0019). The page policy's `img-src` includes `'self'` because Chrome checks the manifest's icons against it and otherwise refuses to install (found by `scripts/pwa-e2e.ts`).
 
 ## Consequences
 

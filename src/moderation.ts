@@ -20,6 +20,7 @@
  */
 import { Hono } from 'hono'
 import type { Me } from './account'
+import { parseRef, postAddress, type Ref, type Visibility } from './address'
 import type { Db, Deps, Env } from './db'
 import { ApiError, invalid } from './errors'
 import { ago, html, Raw } from './html'
@@ -190,13 +191,13 @@ const REASONS_SHOWN = 5
 const HIDDEN_SHOWN = 50
 const RECORD_SHOWN = 30
 
-type Subject = { id: number; title: string | null; body: string; reply_to: number | null; status: string; handle: string }
+type Subject = { id: number; title: string | null; body: string; reply_to: number | null; status: string; handle: string; visibility: Visibility; unlisted_key: string | null }
 type Reported = Subject & { open: number; newest: number }
 type OpenReport = { post_id: number; reason: string; created_at: number; reporter: string | null }
 type Hidden = Subject & { reason: string; hidden_at: number }
-type Entry = { post_id: number; action: 'hide' | 'restore' | 'dismiss'; reason: string; created_at: number; handle: string; title: string | null; body: string }
+type Entry = { post_id: number; action: 'hide' | 'restore' | 'dismiss'; reason: string; created_at: number; handle: string; title: string | null; body: string; visibility: Visibility }
 
-const SUBJECT = `p.id, p.title, p.body, p.reply_to, p.status, a.handle`
+const SUBJECT = `p.id, p.title, p.body, p.reply_to, p.status, a.handle, p.visibility, p.unlisted_key`
 
 async function read(db: Db) {
   const [reported, reports, hidden, record, counts] = await db.batch([
@@ -216,7 +217,7 @@ async function read(db: Db) {
        ORDER BY m.id DESC LIMIT ${HIDDEN_SHOWN}`,
     ),
     db.prepare(
-      `SELECT m.post_id, m.action, m.reason, m.created_at, a.handle, p.title, p.body FROM moderation_log m JOIN posts p ON p.id = m.post_id JOIN accounts a ON a.id = p.account_id
+      `SELECT m.post_id, m.action, m.reason, m.created_at, a.handle, p.title, p.body, p.visibility FROM moderation_log m JOIN posts p ON p.id = m.post_id JOIN accounts a ON a.id = p.account_id
        ORDER BY m.id DESC LIMIT ${RECORD_SHOWN}`,
     ),
     db.prepare(`SELECT COUNT(*) AS reports, COUNT(DISTINCT post_id) AS posts FROM reports WHERE handled_at IS NULL`),
@@ -244,6 +245,8 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 /** What a post is called on this page: its kind and number, then its title or the start of its words. Escaped where it is used. */
 const named = (p: { id: number; title: string | null; body: string }) => snippet(p.title || p.body, 90) || '(no words)'
 const kindOf = (p: { reply_to: number | null }) => (p.reply_to === null ? 'Page' : 'Reply')
+/** "Page 12" for a public post; an unlisted one is not named by its number on a page that links it by its unlisted address, and says so (ADR 0018). */
+const nameOf = (p: Subject) => (p.visibility === 'unlisted' ? `${kindOf(p)} (unlisted)` : `${kindOf(p)} ${p.id}`)
 
 const reasonField = (id: string, label: string) => html`<label for="${id}">${label}</label>
 <input id="${id}" name="reason" required minlength="3" maxlength="${MODERATION_REASON_MAX}" autocomplete="off">`
@@ -252,24 +255,24 @@ function reportedCard(p: Reported, reports: OpenReport[], now: number): Raw {
   const mine = reports.filter((r) => r.post_id === p.id)
   const visible = p.status === 'visible'
   return html`<article class="rowcard">
-<div class="byline"><div class="who"><strong>${visible ? html`<a href="/p/${p.id}">${named(p)}</a>` : named(p)}</strong><span>${kindOf(p)} ${p.id} by @${p.handle}${visible ? '' : p.status === 'hidden' ? ' · hidden' : ' · deleted by its author'}</span></div>
-<span class="chip warn">${plural(p.open, 'report', 'reports')}</span></div>
+<div class="byline"><div class="who"><strong>${visible ? html`<a href="/p/${postAddress(p)}">${named(p)}</a>` : named(p)}</strong><span>${nameOf(p)} by @${p.handle}${visible ? '' : p.status === 'hidden' ? ' · hidden' : ' · deleted by its author'}</span></div>
+${p.visibility === 'unlisted' ? html`<span class="chip">Unlisted</span>` : ''}<span class="chip warn">${plural(p.open, 'report', 'reports')}</span></div>
 ${mine.map((r) => html`<p class="quote">${r.reason}<br><span class="meta">${r.reporter ? html`@${r.reporter}` : 'A visitor'}, ${ago(r.created_at, now)}</span></p>`)}
 ${p.open > mine.length ? html`<p class="meta">And ${plural(p.open - mine.length, 'older report', 'older reports')}.</p>` : ''}
 ${visible
-  ? html`<form class="stack" method="post" action="/moderation/posts/${p.id}/hide">
+  ? html`<form class="stack" method="post" action="/moderation/posts/${postAddress(p)}/hide">
 ${reasonField(`hide-${p.id}`, 'Why hide it? (kept in the record)')}
 <button type="submit" class="danger">Hide this post</button>
 </form>`
   : ''}
-<div class="actions">${button(`/moderation/posts/${p.id}/dismiss`, visible ? 'Keep it up and close the reports' : 'Close the reports')}</div>
+<div class="actions">${button(`/moderation/posts/${postAddress(p)}/dismiss`, visible ? 'Keep it up and close the reports' : 'Close the reports')}</div>
 </article>`
 }
 
 const hiddenRow = (p: Hidden, now: number) => html`<article class="rowcard">
-<div class="byline"><div class="who"><strong>${named(p)}</strong><span>${kindOf(p)} ${p.id} by @${p.handle} · hidden ${ago(p.hidden_at, now)}</span></div><span class="chip warn">Hidden</span></div>
+<div class="byline"><div class="who"><strong>${named(p)}</strong><span>${nameOf(p)} by @${p.handle} · hidden ${ago(p.hidden_at, now)}</span></div><span class="chip warn">Hidden</span></div>
 <p class="quote">${p.reason}</p>
-<form class="stack" method="post" action="/moderation/posts/${p.id}/restore">
+<form class="stack" method="post" action="/moderation/posts/${postAddress(p)}/restore">
 ${reasonField(`restore-${p.id}`, 'Why restore it? (kept in the record)')}
 <button type="submit" class="secondary">Restore this post</button>
 </form>
@@ -278,7 +281,7 @@ ${reasonField(`restore-${p.id}`, 'Why restore it? (kept in the record)')}
 const DID = { hide: 'Hid', restore: 'Restored', dismiss: 'Closed the reports on' } as const
 
 const entryRow = (e: Entry, now: number) =>
-  html`<div class="row"><div class="what"><span class="meta">${DID[e.action]} post ${e.post_id} by @${e.handle} · ${ago(e.created_at, now)}</span><br>${snippet(e.title || e.body, 90) || '(no words)'}${e.reason ? html`<br><span class="meta">Why: ${e.reason}</span>` : ''}</div></div>`
+  html`<div class="row"><div class="what"><span class="meta">${DID[e.action]} ${e.visibility === 'unlisted' ? 'an unlisted post' : `post ${e.post_id}`} by @${e.handle} · ${ago(e.created_at, now)}</span><br>${snippet(e.title || e.body, 90) || '(no words)'}${e.reason ? html`<br><span class="meta">Why: ${e.reason}</span>` : ''}</div></div>`
 
 /** What anyone but the operator gets, in the words of every other page that is not there. */
 const notHere = (c: AppContext, who: Me) =>
@@ -303,7 +306,7 @@ ${flash ? html`<p class="flash" role="status">${flash}</p>` : ''}
 <div class="sechead" id="reported"><div><h2>Reported</h2><p class="lede">${waiting.reports ? `${plural(waiting.reports, 'report', 'reports')} on ${plural(waiting.posts, 'post', 'posts')}, newest first.` : 'Nothing is waiting.'}</p></div></div>
 ${reported.length ? reported.map((p) => reportedCard(p, reports, now)) : html`<div class="empty"><strong>No open reports.</strong>When someone reports a post you get an email, and it shows up here.</div>`}
 ${waiting.posts > reported.length ? html`<p class="meta">Showing the ${reported.length} posts reported most recently. The rest show as these are dealt with.</p>` : ''}
-<div class="sechead" id="hide"><div><h2>Hide a post</h2><p class="lede">One that nobody reported. Its number is the end of its address: splown.com/p/12 is post 12.</p></div></div>
+<div class="sechead" id="hide"><div><h2>Hide a post</h2><p class="lede">One that nobody reported. Its number is the end of its address: splown.com/p/12 is post 12. An unlisted page is named by its unlisted address, the long end of its link.</p></div></div>
 <div class="panel">
 <form class="stack" method="post" action="/moderation/hide">
 <label for="hide-post">Post number or address</label>
@@ -335,35 +338,48 @@ const operatorAct = (run: (c: AppContext, who: Me, form: URLSearchParams) => Pro
 const reasonOf = (form: URLSearchParams, required: boolean) =>
   str({ reason: form.get('reason') ?? undefined }, 'reason', { required, min: 3, max: MODERATION_REASON_MAX, hint: `Say briefly why (3 to ${MODERATION_REASON_MAX} characters). It is kept with the record.` }) ?? ''
 
-/** A post id from a path or a typed field: a number, or an address that ends in /p/<number>. Null when it is neither. */
-export function postNumber(input: string | null | undefined): number | null {
-  const found = /^(?:\S*\/p\/)?(\d{1,15})\/?$/.exec((input ?? '').trim())
-  return found && Number(found[1]) >= 1 ? Number(found[1]) : null
+/** What a typed field or a path names: a post number, an unlisted address, or a link ending in either (`/p/12`, `https://splown.com/p/<address>/`). Null when it is none of them. */
+export function postTarget(input: string | null | undefined): Ref | null {
+  const found = /^(?:\S*\/p\/)?([A-Za-z0-9_-]{1,22})\/?$/.exec((input ?? '').trim())
+  return found ? parseRef(found[1]!) : null
+}
+
+/**
+ * The number of the post the operator named. Unlike a reader, the operator may name any post by its number, an unlisted one too: the
+ * routes here are behind `isOperator`, and hide and restore change only `status` and leave `visibility` as it is (ADR 0016, ADR 0018).
+ */
+async function targetId(db: Db, input: string | null | undefined): Promise<number | null> {
+  const ref = postTarget(input)
+  if (!ref) return null
+  if ('id' in ref) return ref.id
+  const row = await db.prepare(`SELECT id FROM posts WHERE unlisted_key = ?`).bind(ref.key).first<{ id: number }>()
+  // An address that finds no post is, like a number that finds none, a post that is not there ("unchanged"), not a malformed field: 0 is no post's number.
+  return row?.id ?? 0
 }
 
 const done = (what: string, at: string) => goto(`/moderation?done=${what}#${at}`)
 
 moderation.post('/moderation/hide', operatorAct(async (c, who, form) => {
-  const id = postNumber(form.get('post'))
-  if (id === null) throw invalid('post', 'must be a post number or the address of a post.', 'Type the number at the end of the post\'s address, for example 12.')
+  const id = await targetId(c.env.DB, form.get('post'))
+  if (id === null) throw invalid('post', 'must be a post number or the address of a post.', 'Type the number at the end of the post\'s address, for example 12, or paste an unlisted address.')
   const reason = reasonOf(form, true)
   return done((await hidePost(c.env.DB, id, who.id, reason, c.get('deps').now())) ? 'hidden' : 'unchanged', 'hidden')
 }))
 
 moderation.post('/moderation/posts/:id/hide', operatorAct(async (c, who, form) => {
-  const id = postNumber(c.req.param('id'))
+  const id = await targetId(c.env.DB, c.req.param('id'))
   const reason = reasonOf(form, true)
   return done(id !== null && (await hidePost(c.env.DB, id, who.id, reason, c.get('deps').now())) ? 'hidden' : 'unchanged', 'hidden')
 }))
 
 moderation.post('/moderation/posts/:id/restore', operatorAct(async (c, who, form) => {
-  const id = postNumber(c.req.param('id'))
+  const id = await targetId(c.env.DB, c.req.param('id'))
   const reason = reasonOf(form, true)
   return done(id !== null && (await restorePost(c.env.DB, id, who.id, reason, c.get('deps').now())) ? 'restored' : 'unchanged', 'hidden')
 }))
 
 moderation.post('/moderation/posts/:id/dismiss', operatorAct(async (c, who, form) => {
-  const id = postNumber(c.req.param('id'))
+  const id = await targetId(c.env.DB, c.req.param('id'))
   const reason = reasonOf(form, false)
   return done(id !== null && (await dismissReports(c.env.DB, id, who.id, reason, c.get('deps').now())) ? 'dismissed' : 'unchanged', 'reported')
 }))

@@ -2,7 +2,7 @@
 problem: a-page-cannot-be-shared-without-publishing-it
 title: An unlisted page has a random address of its own; public pages keep their numbers
 summary: A page can be posted Unlisted. It is on no feed, profile or mail, and its only address is /p/ followed by 22 random characters, on both doors; its number opens nothing, for anyone. Public pages, and every address already shared, stay exactly as they are.
-status: accepted
+status: shipped
 ---
 
 ## Solution

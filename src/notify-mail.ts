@@ -25,6 +25,7 @@
  * authority, it turns off one kind for one person, and nothing here reads a cookie.
  */
 import { Hono } from 'hono'
+import { postAddress, type Visibility } from './address'
 import { sha256Hex, newToken, TOKEN_SHAPE } from './crypto'
 import type { Db, Deps, Env } from './db'
 import { ApiError } from './errors'
@@ -109,7 +110,7 @@ const STOPS: readonly Outcome[] = ['quota', 'rate', 'account', 'no_binding']
 
 // ---- One mail ---------------------------------------------------------------------------------------------------------
 
-type Target = NoticeMail & { recipientId: number; email: string; actorId: number }
+type Target = NoticeMail & { recipientId: number; email: string; actorId: number; postId?: number }
 
 const over = (error: unknown) => {
   if (error instanceof ApiError && error.status === 429) return true
@@ -213,21 +214,25 @@ export function mailNotice(c: AppContext, made: { id: number; kind: 'follow' | '
            WHERE n.id = ?1 AND n.kind = 'follow' AND r.status = 'active' AND r.email IS NOT NULL AND a.status = 'active' AND a.id <> r.id
              AND COALESCE(s.follows, 1) = 1
              AND EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = a.id AND f.followee_id = r.id)`
-        : `SELECT r.id AS recipientId, r.email AS email, a.id AS actorId, a.handle AS handle, p.title AS title, p.id AS postId
+        : `SELECT r.id AS recipientId, r.email AS email, a.id AS actorId, a.handle AS handle, p.title AS title, p.id AS postId,
+                  p.visibility AS visibility, p.unlisted_key AS unlistedKey
            FROM notifications n JOIN accounts r ON r.id = n.recipient_id JOIN accounts a ON a.id = n.actor_id
            JOIN posts p ON p.id = n.post_id JOIN posts reply ON reply.id = n.reply_id
            LEFT JOIN mail_settings s ON s.account_id = r.id
            WHERE n.id = ?1 AND n.kind = 'reply' AND r.status = 'active' AND r.email IS NOT NULL AND a.status = 'active' AND a.id <> r.id
              AND COALESCE(s.replies, 1) = 1
              AND p.status = 'visible' AND p.kind = 'artifact' AND p.reply_to IS NULL AND p.account_id = r.id AND reply.status = 'visible'`
-    const row = await db.prepare(sql).bind(made.id).first<Omit<Target, 'kind'>>()
-    if (row) await deliver(c, { ...row, kind: made.kind })
+    const row = await db.prepare(sql).bind(made.id).first<Omit<Target, 'kind'> & { visibility?: Visibility; unlistedKey?: string | null }>()
+    if (!row) return
+    // A reply under an unlisted page is mailed to that page's person alone, with the page's unlisted address, never its number.
+    const { visibility, unlistedKey, ...rest } = row
+    await deliver(c, { ...rest, kind: made.kind, address: row.postId === undefined || row.postId === null ? undefined : postAddress({ id: row.postId, visibility: visibility ?? 'public', unlisted_key: unlistedKey ?? null }) })
   })
 }
 
 /**
- * A page was just posted: mail the author's followers who want it, the most recent to follow first, at most FANOUT_MAX
- * of them. One query picks them, so the loop is bounded whatever the author's following; those past the cap are
+ * A page was just posted, or just became public for the first time: mail the author's followers who want it, the most recent to
+ * follow first, at most FANOUT_MAX of them. An unlisted page is mailed to nobody (the query below picks only public pages). One query picks them, so the loop is bounded whatever the author's following; those past the cap are
  * counted, and so is everyone left when the sender is refused part way.
  */
 export function mailFollowers(c: AppContext, postId: number): Promise<void> {
@@ -236,7 +241,7 @@ export function mailFollowers(c: AppContext, postId: number): Promise<void> {
     const post = await db
       .prepare(
         `SELECT p.title AS title, a.id AS actorId, a.handle AS handle FROM posts p JOIN accounts a ON a.id = p.account_id
-         WHERE p.id = ? AND p.status = 'visible' AND p.kind = 'artifact' AND p.reply_to IS NULL AND a.status = 'active'`,
+         WHERE p.id = ? AND p.status = 'visible' AND p.kind = 'artifact' AND p.reply_to IS NULL AND p.visibility = 'public' AND a.status = 'active'`,
       )
       .bind(postId)
       .first<{ title: string | null; actorId: number; handle: string }>()
@@ -254,7 +259,7 @@ export function mailFollowers(c: AppContext, postId: number): Promise<void> {
     }
     const targets = results.slice(0, FANOUT_MAX)
     for (let i = 0; i < targets.length; i++) {
-      const outcome = await deliver(c, { ...targets[i]!, kind: 'post', actorId: post.actorId, handle: post.handle, title: post.title, postId })
+      const outcome = await deliver(c, { ...targets[i]!, kind: 'post', actorId: post.actorId, handle: post.handle, title: post.title, postId, address: String(postId) })
       if (STOPS.includes(outcome)) {
         await count(db, now, 'post', outcome, targets.length - i - 1)
         break

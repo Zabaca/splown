@@ -1,3 +1,4 @@
+import { parseRef, VISIBILITIES, type Visibility } from './address'
 import { utf8Length } from './crypto'
 import { ApiError, invalid } from './errors'
 import { parseThumbnail, THUMB_MAX_BYTES, THUMB_MAX_SIDE, type ThumbImage } from './thumb'
@@ -117,7 +118,7 @@ export function parseProfileUpdate(body: Json) {
 }
 
 export type NewPost =
-  | { kind: 'artifact'; title: string; text: string; html: string; thumbnail: ThumbImage | null; thumbParam: boolean; link: string | null }
+  | { kind: 'artifact'; title: string; text: string; html: string; thumbnail: ThumbImage | null; thumbParam: boolean; link: string | null; visibility: Visibility }
   | { kind: 'reply'; text: string }
 
 /** The one refusal for what splown used to take (text and link posts): it says what to send instead. */
@@ -135,6 +136,16 @@ export function bool(body: Json, field: string): boolean | undefined {
   if (value === undefined || value === null) return undefined
   if (typeof value !== 'boolean') throw invalid(field, 'must be true or false.', `Send ${field} as a JSON boolean, or leave it out.`)
   return value
+}
+
+const VISIBILITY_HINT = 'Send "public" (on Home, Latest and your profile; the default) or "unlisted" (on no feed or profile; only people you give its page_url to can open it), or leave visibility out.'
+
+/** An optional `visibility`: "public" or "unlisted". Absent (or null) is `undefined`, which a new page reads as public. */
+export function parseVisibility(body: Json, field = 'visibility'): Visibility | undefined {
+  const value = body[field]
+  if (value === undefined || value === null) return undefined
+  if (typeof value !== 'string' || !(VISIBILITIES as readonly string[]).includes(value)) throw invalid(field, 'must be "public" or "unlisted".', VISIBILITY_HINT)
+  return value as Visibility
 }
 
 const LINK_HINT = `Send link as one https address on a public domain, at most ${SIZES.link} characters, for example "https://example.com/play". Leave it out for no link.`
@@ -186,9 +197,10 @@ export function linkHost(link: string | null): string | null {
  * a required title, the page, and optional words under it (`caption`, or `text` as an alias), and the two optional
  * ways to give the post a cover: `thumbnail` (a PNG, JPEG or WebP, base64; the web form hands its file's bytes in
  * the same field once checked) and `supports_thumb` (the page draws its own cover when loaded with `?thumb`), and the
- * optional `link` (`parseLink`; absent, null or, from the form, empty means none).
+ * optional `link` (`parseLink`; absent, null or, from the form, empty means none), and the optional `visibility` (`parseVisibility`;
+ * absent means public).
  */
-export function parseArtifact(body: Json): { title: string; text: string; html: string; thumbnail: ThumbImage | null; thumbParam: boolean; link: string | null } {
+export function parseArtifact(body: Json): { title: string; text: string; html: string; thumbnail: ThumbImage | null; thumbParam: boolean; link: string | null; visibility: Visibility } {
   const title = str(body, 'title', { required: true, max: SIZES.title, hint: `An artifact needs a "title" (max ${SIZES.title} characters).` })!
   if (body.text !== undefined && body.caption !== undefined) {
     throw invalid('caption', 'is the same field as text.', 'Send one of text or caption.')
@@ -205,14 +217,14 @@ export function parseArtifact(body: Json): { title: string; text: string; html: 
   }
   const thumbnail = body.thumbnail === undefined || body.thumbnail === null ? null : parseThumbnail(body.thumbnail)
   const link = body.link === undefined || body.link === null ? null : parseLink(body.link)
-  return { title, text, html, thumbnail, thumbParam: bool(body, 'supports_thumb') ?? false, link }
+  return { title, text, html, thumbnail, thumbParam: bool(body, 'supports_thumb') ?? false, link, visibility: parseVisibility(body) ?? 'public' }
 }
 
 /** What an owner changes on a page they already posted: its cover image (a string sets it, null removes it) and the `?thumb` flag. */
 export type ThumbUpdate = { image?: ThumbImage | null; param?: boolean }
 
-/** Everything a person may change on a page already posted: its cover (`thumb`, when either cover field was sent) and its link (a string sets or replaces it, null removes it). */
-export type PostUpdate = { thumb?: ThumbUpdate; link?: string | null }
+/** Everything a person may change on a page already posted: its cover (`thumb`, when either cover field was sent), its link (a string sets or replaces it, null removes it) and who can find it (`visibility`). */
+export type PostUpdate = { thumb?: ThumbUpdate; link?: string | null; visibility?: Visibility }
 
 export function parsePostUpdate(body: Json): PostUpdate {
   const thumb: ThumbUpdate = {}
@@ -222,8 +234,11 @@ export function parsePostUpdate(body: Json): PostUpdate {
   const update: PostUpdate = {}
   if (thumb.image !== undefined || thumb.param !== undefined) update.thumb = thumb
   if (body.link !== undefined) update.link = body.link === null ? null : parseLink(body.link)
-  if (update.thumb === undefined && update.link === undefined) {
-    throw invalid('thumbnail', 'nothing to change.', 'Send "thumbnail" (base64 PNG, JPEG or WebP, or null to remove it), "supports_thumb" (true or false), "link" (an https address, or null to remove it), or any of them together.')
+  if (body.visibility === null) throw invalid('visibility', 'must be "public" or "unlisted".', VISIBILITY_HINT)
+  const visibility = parseVisibility(body)
+  if (visibility !== undefined) update.visibility = visibility
+  if (update.thumb === undefined && update.link === undefined && update.visibility === undefined) {
+    throw invalid('thumbnail', 'nothing to change.', 'Send "thumbnail" (base64 PNG, JPEG or WebP, or null to remove it), "supports_thumb" (true or false), "link" (an https address, or null to remove it), "visibility" ("public" or "unlisted"), or any of them together.')
   }
   return update
 }
@@ -241,7 +256,7 @@ export function parseNewPost(body: Json): NewPost {
   }
   const hasReply = body.reply_to !== undefined && body.reply_to !== null
   if (hasReply) {
-    for (const field of ['html', 'title', 'caption', 'url', 'thumbnail', 'supports_thumb', 'link'] as const) {
+    for (const field of ['html', 'title', 'caption', 'url', 'thumbnail', 'supports_thumb', 'link', 'visibility'] as const) {
       if (body[field] !== undefined) throw invalid(field, 'is not used by a reply.', 'A reply is plain text: {"text": "...", "reply_to": <post id>}. Drop it, or post a page without reply_to.')
     }
     return { kind: 'reply', text: parseReplyText(body) }
@@ -251,14 +266,13 @@ export function parseNewPost(body: Json): NewPost {
   return { kind: 'artifact', ...parseArtifact(body) }
 }
 
-export function parseReplyTo(body: Json): number | undefined {
+/** The address a reply answers, as a request names it: a post number (a JSON number or digits) or an unlisted address, kept as the text the lookup reads. */
+export function parseReplyTo(body: Json): string | undefined {
   const value = body.reply_to
   if (value === undefined || value === null) return undefined
-  const n = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value
-  if (typeof n !== 'number' || !Number.isSafeInteger(n) || n < 1) {
-    throw invalid('reply_to', 'must be a post id.', 'Use the "id" of a post you read.')
-  }
-  return n
+  const text = typeof value === 'number' && Number.isSafeInteger(value) ? String(value) : typeof value === 'string' ? value : ''
+  if (parseRef(text) === null) throw invalid('reply_to', 'must be a post id.', 'Use the "id" of a post you read: a number, or for an unlisted page the longer id in its page_url.')
+  return text
 }
 
 export function parseReason(body: Json): string {

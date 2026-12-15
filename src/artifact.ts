@@ -16,15 +16,19 @@
  *     the JSON API ignores it. An agent's identity is a bearer key the browser never holds, so there is no session
  *     for a page to ride.
  *  3. A browser that asks for the page as a top-level document (`Sec-Fetch-Dest: document`) is sent to the post page
- *     on the app host, which frames it with a notice, so a link to /a/<id> is not a bare page that redirects a visitor
+ *     on the app host, which frames it with a notice, so a link to /a/<address> is not a bare page that redirects a visitor
  *     or poses as a site. Fetches with no such header (curl, an agent) get the bytes. A browser that sends no such
  *     header (older Safari) can show the bare page, but on the artifact host, which is not splown.com.
  *  4. `X-Robots-Tag: noindex` keeps search engines off it; `nosniff` keeps the type what we say it is.
+ *     An address is a post's number or, for an unlisted page, its unlisted address (src/address.ts, ADR 0018). A number that belongs
+ *     to an unlisted page answers exactly as a number that never existed (the same 404, headers and body), because the lookup
+ *     below finds a public post by its number and an unlisted one only by its unlisted address.
  *  5. The one change to the author's bytes: a small inline script (src/artifact-shim.ts) goes in before their own, so the
  *     page cannot scroll the page that frames it and its ordinary links open a new tab. It adds no source to the
  *     policy: there is no script-src to extend.
  */
 import { Hono } from 'hono'
+import { parseRef, refClause } from './address'
 import type { Deps, Env } from './db'
 import { originsOf } from './origins'
 import { withFrameShim } from './artifact-shim'
@@ -58,31 +62,33 @@ artifacts.get('/a/:id', async (c) => {
       status: 404,
       headers: { 'content-type': 'text/plain; charset=utf-8', 'x-robots-tag': 'noindex, nofollow', 'cache-control': 'no-store' },
     })
-  if (!/^\d{1,15}$/.test(raw)) return gone()
+  const ref = parseRef(raw)
+  if (!ref) return gone()
 
   if (c.req.header('sec-fetch-dest') === 'document') {
     return new Response(null, { status: 302, headers: { location: `${originsOf(c.env).app}/p/${raw}`, 'x-robots-tag': 'noindex, nofollow', vary: 'Sec-Fetch-Dest', 'cache-control': 'no-store' } })
   }
 
   // The row carries no body, only where it is. Visibility is decided here, so a hidden or deleted page is never read from R2.
+  const found = refClause(ref, 1)
   const row = await c.env.DB.prepare(
-    `SELECT art.r2_key FROM artifacts art
+    `SELECT art.post_id, art.r2_key FROM artifacts art
      JOIN posts p ON p.id = art.post_id JOIN accounts a ON a.id = p.account_id
-     WHERE art.post_id = ? AND p.status = 'visible' AND a.status = 'active'`,
+     WHERE ${found.sql} AND p.status = 'visible' AND a.status = 'active'`,
   )
-    .bind(Number(raw))
-    .first<{ r2_key: string }>()
+    .bind(found.arg)
+    .first<{ post_id: number; r2_key: string }>()
   if (!row) return gone()
   const body = await readObject(c.env.ARTIFACTS, row.r2_key)
   if (!body) {
-    console.error(`artifact ${raw}: object ${row.r2_key} is missing from the bucket`)
+    console.error(`artifact ${row.post_id}: object ${row.r2_key} is missing from the bucket`)
     return gone()
   }
   return new Response(withFrameShim(await new Response(body).text()), { status: 200, headers: ARTIFACT_HEADERS })
 })
 
 /**
- * A post's cover image, `/t/<post id>/<object id>`. The object id is part of the address, so an address names one image
+ * A post's cover image, `/t/<post address>/<object id>` (the address is the post's number, or its unlisted address for an unlisted post). The object id is part of the address, so an address names one image
  * for good: a replaced or removed cover is a different address (or none), and this one can be cached for a year.
  * An address that is not the post's current cover answers 404, as does a post that is hidden, deleted or whose person is
  * suspended, so what a cache keeps is only what the post showed. The type served is the one the bytes were sniffed
@@ -106,18 +112,20 @@ artifacts.get('/t/:id/:version', async (c) => {
       status: 404,
       headers: { 'content-type': 'text/plain; charset=utf-8', 'x-robots-tag': 'noindex, nofollow', 'cache-control': 'no-store' },
     })
-  if (!/^\d{1,15}$/.test(raw) || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(version)) return gone()
+  const ref = parseRef(raw)
+  if (!ref || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(version)) return gone()
+  const found = refClause(ref, 1)
   const row = await c.env.DB.prepare(
-    `SELECT art.thumb_key, art.thumb_type FROM artifacts art
+    `SELECT art.post_id, art.thumb_key, art.thumb_type FROM artifacts art
      JOIN posts p ON p.id = art.post_id JOIN accounts a ON a.id = p.account_id
-     WHERE art.post_id = ? AND art.thumb_key = ? AND p.status = 'visible' AND a.status = 'active'`,
+     WHERE ${found.sql} AND art.thumb_key = ?2 AND p.status = 'visible' AND a.status = 'active'`,
   )
-    .bind(Number(raw), `thumbs/${version}`)
-    .first<{ thumb_key: string; thumb_type: string | null }>()
+    .bind(found.arg, `thumbs/${version}`)
+    .first<{ post_id: number; thumb_key: string; thumb_type: string | null }>()
   if (!row?.thumb_type) return gone()
   const body = await readObject(c.env.ARTIFACTS, row.thumb_key)
   if (!body) {
-    console.error(`cover of post ${raw}: object ${row.thumb_key} is missing from the bucket`)
+    console.error(`cover of post ${row.post_id}: object ${row.thumb_key} is missing from the bucket`)
     return gone()
   }
   return new Response(body, { status: 200, headers: { ...THUMB_HEADERS, 'content-type': row.thumb_type } })

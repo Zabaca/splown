@@ -573,13 +573,27 @@ describe('migration 0011 on a database that already has pages', () => {
       6: 1003 + 12, // draws its own cover on ?thumb
     })
     for (const table of ['post_totals', 'reading', 'daily_totals']) expect(db.query(`SELECT COUNT(*) AS n FROM ${table}`).get()).toEqual({ n: 0 })
-    // Home's window is one walk of its index, with no sort, for a visitor and for a person.
+  })
+})
+
+describe('the plan of Home\'s window', () => {
+  test('is one walk of the public-pages index with no sort, for a visitor and for a person (a page that is unlisted is not in that index)', () => {
+    const { db } = openLocalD1()
     const planOf = (sql: string) => (db.query(`EXPLAIN QUERY PLAN ${sql}`).all(2, 200) as Array<{ detail: string }>).map((r) => r.detail).join(' | ')
     const plan = planOf(windowSql(TOP))
     // A person's followed pages are found from the people they follow, never by walking every page.
     expect(planOf(windowSql(FOLLOWED))).toContain('SEARCH z USING INDEX posts_by_account (account_id=?)')
     expect(planOf(windowSql(FOLLOWED))).toContain('SEARCH p USING INTEGER PRIMARY KEY')
-    expect(plan).toContain('SCAN p USING INDEX posts_by_standing')
+    expect(plan).toContain('SCAN p USING INDEX posts_by_standing_public')
     expect(plan).not.toContain('TEMP B-TREE')
+  })
+
+  test('the older index stays, because the Worker deployed before the migration names it', () => {
+    const { db } = openLocalD1()
+    const names = (db.query(`SELECT name FROM sqlite_master WHERE type = 'index'`).all() as Array<{ name: string }>).map((r) => r.name)
+    expect(names).toContain('posts_by_standing')
+    expect(names).toContain('posts_by_standing_public')
+    // The old Worker's query still prepares on the new schema.
+    expect(() => db.query(`SELECT p.id FROM posts p INDEXED BY posts_by_standing WHERE p.reply_to IS NULL AND p.kind = 'artifact' AND p.status = 'visible' ORDER BY COALESCE(p.standing, p.created_at / 3600000.0) DESC LIMIT 5`).all()).not.toThrow()
   })
 })

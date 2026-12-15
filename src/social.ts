@@ -7,6 +7,7 @@
  */
 import { Hono } from 'hono'
 import { personByHandle } from './account'
+import { isAddress } from './address'
 import { followPerson, insertReply, likePost, unfollowPerson, unlikePost } from './actions'
 import type { Deps, Env } from './db'
 import { notFound } from './errors'
@@ -17,10 +18,11 @@ import { parseReplyText, SIZES } from './validate'
 
 export const social = new Hono<{ Bindings: Env; Variables: { deps: Deps } }>()
 
-const postId = (c: AppContext): number => {
+/** The address in the path (a number, or an unlisted address): the form goes back to the one it came from, which its person holds. */
+const addressOf = (c: AppContext): string => {
   const raw = c.req.param('id')!
-  if (!/^\d{1,15}$/.test(raw) || Number(raw) < 1) throw notFound(`Post ${raw}`)
-  return Number(raw)
+  if (!isAddress(raw)) throw notFound(`Post ${raw}`)
+  return raw
 }
 
 async function personFromPath(c: AppContext) {
@@ -55,32 +57,32 @@ social.post('/:at{@[A-Za-z0-9_]+}/unfollow', guarded((c) =>
 social.post('/p/:id/like', guarded((c) =>
   act(c, async (who) => {
     const form = await readForm(c, SIZES.smallBody)
-    const id = postId(c)
+    const address = addressOf(c)
     await limit(c, personActor(who), ['react'])
-    const { already } = await likePost(c.env.DB, who.id, id, c.get('deps').now())
+    const { already, id } = await likePost(c.env.DB, who.id, address, c.get('deps').now())
     if (!already) await announce(c, { kind: 'like', actorId: who.id, postId: id })
-    return goto(backTo(form, `/p/${id}`))
+    return goto(backTo(form, `/p/${address}`))
   }),
 ))
 
 social.post('/p/:id/unlike', guarded((c) =>
   act(c, async (who) => {
     const form = await readForm(c, SIZES.smallBody)
-    const id = postId(c)
+    const address = addressOf(c)
     await limit(c, personActor(who), ['react'])
-    await unlikePost(c.env.DB, who.id, id)
-    return goto(backTo(form, `/p/${id}`))
+    await unlikePost(c.env.DB, who.id, address)
+    return goto(backTo(form, `/p/${address}`))
   }),
 ))
 
 social.post('/p/:id/reply', guarded((c) =>
   act(c, async (who) => {
     const form = await readForm(c, SIZES.smallBody * 2)
-    const id = postId(c)
+    const address = addressOf(c)
     const text = parseReplyText({ text: form.get('text') ?? undefined })
     await limit(c, personActor(who), ['reply'])
-    const replyId = await insertReply(c.env.DB, who.id, id, text, c.get('deps').now())
+    const { id: replyId } = await insertReply(c.env.DB, who.id, address, text, c.get('deps').now())
     await announce(c, { kind: 'reply', replyId })
-    return goto(`/p/${id}`)
+    return goto(`/p/${address}`)
   }),
 ))

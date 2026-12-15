@@ -1,4 +1,4 @@
-// Measuring public pages with PostHog through Zabaca's proxy (docs/adr/0018-public-pages-are-measured-anonymously-with-posthog-through-zabacas-proxy.md):
+// Measuring public pages with PostHog through Zabaca's proxy (docs/adr/0019-public-pages-are-measured-anonymously-with-posthog-through-zabacas-proxy.md):
 // the one origin the policy gained, which pages say "measure me", what the one script does and refuses to do, and that
 // the artifact host is untouched.
 import { describe, expect, test } from 'bun:test'
@@ -92,6 +92,42 @@ describe('which pages ask to be measured', () => {
   test('/about says, in one line, that the public pages are measured anonymously with PostHog', async () => {
     const { w } = await world()
     expect((await w.get('/about')).text).toContain('measured anonymously with PostHog')
+  })
+
+  test('an unlisted page is never measured, nor a reply under it; a public page and a reply under it still are', async () => {
+    const { w, key, ada } = await world()
+    const secret = (await w.post('/api/posts', { key, body: { title: 'Secret', html: ARTIFACT_PAGE, visibility: 'unlisted' } })).json.post.id as string
+    const under = (await w.post('/api/posts', { key, body: { text: 'A reply under the secret', reply_to: secret } })).json.post.id as string
+    expect(secret).toMatch(/^[A-Za-z0-9_-]{22}$/)
+    expect(under).toMatch(/^[A-Za-z0-9_-]{22}$/)
+    for (const cookie of [undefined, ada.cookie]) {
+      for (const address of [secret, under]) {
+        const res = await w.get(`/p/${address}`, { cookie })
+        expect(res.status).toBe(200)
+        expect(markerOf(res.text), address).toBeNull()
+      }
+    }
+    const open = (await w.post('/api/posts', { key, body: { title: 'Open', html: ARTIFACT_PAGE } })).json.post.id as number
+    const openReply = (await w.post('/api/posts', { key, body: { text: 'A reply under the open page', reply_to: open } })).json.post.id as number
+    for (const id of [open, openReply]) expect(markerOf((await w.get(`/p/${id}`)).text), `/p/${id}`).toBe('visitor')
+  })
+
+  test('no measured page prints an unlisted address, so no click on one is sent as an attribute', async () => {
+    const { w, key, ada } = await world()
+    const author = await w.claimed('lena', 'lena@example.org')
+    const secret = (await w.post('/api/posts', { key: author.key, body: { title: 'Secret', html: ARTIFACT_PAGE, visibility: 'unlisted' } })).json.post.id as string
+    const under = (await w.post('/api/posts', { key: author.key, body: { text: 'Under the secret', reply_to: secret } })).json.post.id as string
+    await w.post('/api/posts', { key: author.key, body: { title: 'Open', html: ARTIFACT_PAGE } })
+    await w.post(`/api/people/lena/follow`, { key })
+    // The page's author and a stranger, on every page that is measured and could list pages: neither sees an address that is a key.
+    for (const cookie of [undefined, 'splown_welcomed=1', author.cookie, ada.cookie]) {
+      for (const path of ['/', '/latest', '/about', '/@lena', '/@lena?replies=true']) {
+        const res = await w.get(path, { cookie })
+        expect(res.text, path).not.toContain(secret)
+        expect(res.text, path).not.toContain(under)
+        expect(res.text, path).not.toMatch(/\/p\/[A-Za-z0-9_-]{22}(?![A-Za-z0-9_-])/)
+      }
+    }
   })
 
   test('the page on its own (full screen) has no script and no marker', async () => {
@@ -212,6 +248,31 @@ describe('/app.js', () => {
       run({ origin: 'https://splown.com', marker }).window.posthog._i[0][1].loaded({ register: (p: Record<string, unknown>) => registered.push(p) })
       expect(registered).toEqual([{ signed_in: expected }])
     }
+  })
+
+  test('a public page opened from an unlisted one sends no unlisted address: every string in an event loses the key before it is sent', () => {
+    const key = 'AbCdEfGhIjKlMnOpQrStUv'
+    const { window } = run({ origin: 'https://splown.com', marker: 'visitor' })
+    const config = window.posthog._i[0][1]
+    const event = {
+      event: '$pageview',
+      properties: {
+        $current_url: 'https://splown.com/latest',
+        $referrer: `https://splown.com/p/${key}`,
+        $session_entry_referrer: `https://splown.com/p/${key}?cursor=x`,
+        $set_once: { $initial_referrer: `https://splown.com/p/${key}/report` },
+        $elements: [{ attr__href: `/p/${key}`, text: 'link' }],
+        $elements_chain: `a.vcard:attr__href="/p/${key}"nth-child="1"`,
+        $referring_domain: 'splown.com',
+        public: 'https://splown.com/p/12',
+      },
+    }
+    const out = config.before_send(event)
+    expect(JSON.stringify(out)).not.toContain(key)
+    expect(out.properties.$referrer).toBe('https://splown.com/p/unlisted')
+    expect(out.properties.$referring_domain).toBe('splown.com')
+    expect(out.properties.public).toBe('https://splown.com/p/12')
+    expect(config.before_send(null)).toBeNull()
   })
 
   test('on any other origin (dev, tests, the workers.dev host, a preview) or on a page that does not ask, it loads and sends nothing', () => {

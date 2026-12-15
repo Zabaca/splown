@@ -135,8 +135,8 @@ export type NoticeMail = {
   handle: string
   /** The page's title, for a reply (the recipient's own page) or a post (the new page). */
   title?: string | null
-  /** The post to open, for a reply or a post. */
-  postId?: number
+  /** The address of the post to open, for a reply or a post: its number, or its unlisted address (src/address.ts; a mail of a reply under an unlisted page goes to that page's person, who holds it). */
+  address?: string
 }
 
 /** `unsubscribe` is the whole link that turns this kind off for this person. */
@@ -147,8 +147,8 @@ export function noticeMail(origin: string, unsubscribe: string, n: NoticeMail): 
     n.kind === 'follow'
       ? { subject: `@${n.handle} followed you on splown`, line: `@${n.handle} followed you on splown.`, lead: 'Their profile:', link: `${origin}/@${n.handle}`, why: 'someone followed your splown account' }
       : n.kind === 'reply'
-        ? { subject: `@${n.handle} replied to your page on splown`, line: `@${n.handle} replied to your page${named} on splown.`, lead: 'The page and the reply:', link: `${origin}/p/${n.postId}`, why: 'someone replied to a page you posted on splown' }
-        : { subject: `@${n.handle} posted a page on splown`, line: `@${n.handle}, who you follow on splown, posted a page${title ? `:${named}` : ''}.`, lead: 'The page:', link: `${origin}/p/${n.postId}`, why: `you follow @${n.handle} on splown` }
+        ? { subject: `@${n.handle} replied to your page on splown`, line: `@${n.handle} replied to your page${named} on splown.`, lead: 'The page and the reply:', link: `${origin}/p/${n.address}`, why: 'someone replied to a page you posted on splown' }
+        : { subject: `@${n.handle} posted a page on splown`, line: `@${n.handle}, who you follow on splown, posted a page${title ? `:${named}` : ''}.`, lead: 'The page:', link: `${origin}/p/${n.address}`, why: `you follow @${n.handle} on splown` }
   const stop = `To stop emails about ${MAIL_KIND_WORDS[n.kind]}, open this link and press the button:`
   const text = [said.line, '', said.lead, said.link, '', `You get this email because ${said.why}. ${stop}`, unsubscribe, ''].join('\n')
   const page = html`<!doctype html>

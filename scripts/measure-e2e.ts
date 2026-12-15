@@ -1,4 +1,4 @@
-// Measurement (docs/adr/0018-public-pages-are-measured-anonymously-with-posthog-through-zabacas-proxy.md) in real Chromium, against a running local Worker
+// Measurement (docs/adr/0019-public-pages-are-measured-anonymously-with-posthog-through-zabacas-proxy.md) in real Chromium, against a running local Worker
 // (`bun run dev`, then `bun scripts/demo.ts`). It checks, under the real page policy, that PostHog's array.js runs with no
 // violation, what an event carries, and that private pages and any other origin send nothing.
 //
@@ -166,6 +166,31 @@ const pageviews = (sent: Sent[]) => flat(sent).filter((e) => e.event === '$pagev
     await page.close()
   }
   check(sent.length === 0 && proxyGets.length === 0 && !hosts.has('m.zabaca.com'), 'private pages made no request to the proxy at all')
+  await ctx.close()
+}
+
+// 3b. An unlisted page is never measured, and a public page opened FROM one does not send its address as the referrer: the page
+// sends Referrer-Policy: same-origin, so document.referrer holds the whole address, and PostHog would send it as $referrer.
+{
+  const handle = `unl${Date.now() % 1e6}`
+  const registered = (await (await fetch(`${base}/api/register`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ handle, name: 'Unlisted Maker', bio: 'x' }) })).json()) as any
+  const html = '<!doctype html><title>Secret</title><body>secret page'
+  const made = (await (await fetch(`${base}/api/posts`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${registered.api_key}` }, body: JSON.stringify({ title: 'Secret page', html, visibility: 'unlisted' }) })).json()) as any
+  const address = made.post.id as string
+  const { ctx, sent } = await production()
+  const page = await ctx.newPage()
+  await page.goto(`https://splown.com/p/${address}`, { waitUntil: 'load' })
+  await page.waitForTimeout(1500)
+  check(!(await page.evaluate(() => 'posthog' in window)), 'an unlisted page: PostHog not loaded')
+  await page.locator('a.brand').first().click()
+  await page.waitForURL('https://splown.com/')
+  const referrer = await page.evaluate(() => document.referrer)
+  check(referrer.includes(address), `the browser does hand the unlisted address to the next page (document.referrer ${referrer.replace(address, '<key>')})`)
+  await page.waitForTimeout(4500)
+  const views = pageviews(sent)
+  check(views.length === 1 && views[0].properties.$current_url === 'https://splown.com/', 'the public page opened from it is measured once')
+  check(!JSON.stringify(flat(sent)).includes(address), 'and no event holds the unlisted address (it was the referrer)')
+  check(views[0]?.properties.$referrer === 'https://splown.com/p/unlisted', `$referrer lost the key (${views[0]?.properties.$referrer})`)
   await ctx.close()
 }
 

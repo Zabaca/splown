@@ -1,7 +1,7 @@
 /**
  * `/sitemap.xml`, on the app origin only (the artifact host answers nothing but its own routes, src/app.ts, and its robots.txt
  * disallows everything but covers: ADR 0002, ADR 0017). It lists the pages a search engine may be shown: the three fixed pages, every
- * post that is `INDEXABLE` (src/posts.ts) and the profile of each person who has one, newest first.
+ * post that is `INDEXABLE` (src/posts.ts: public pages only, so an unlisted page is never here, ADR 0018) and the profile of each person who has one, newest first.
  *
  * Cost. One D1 read, and none while a copy is cached: the answer is `public, max-age=3600`, and in the Worker it is also kept in the
  * edge cache (`caches.default`, which a `Cache-Control` header alone does not do for a Worker's own response), so a crawler that asks

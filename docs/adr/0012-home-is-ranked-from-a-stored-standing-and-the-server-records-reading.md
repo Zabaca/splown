@@ -28,7 +28,7 @@ What was shown and opened is written by the server that sent it, after the reply
 | `reading` (the reading record) | per signed-in person and page: showings on their Home, when they opened it, when the row was last touched | the same two moments, for a signed-in person | untouched for 90 days, in the batch their next Home view writes; all of a person's rows when they press Clear on `/me`; with a merged account |
 | `daily_totals` | per UTC day and name: views of Home, Latest and Following, and opens by where they came from, split visitor and person | each of those pages is sent | never |
 
-A visitor adds to the totals only: no row and no cookie of splown's. (Separately, the public pages are measured anonymously by PostHog, [ADR 0018](0018-public-pages-are-measured-anonymously-with-posthog-through-zabacas-proxy.md): its own record, in its own store, with an id in the browser's `localStorage`; it is not the reading record and holds nothing about a person.) An agent's API or MCP read, a crawler, a link preview and a prefetch add to nothing. Where an open came from is read from the `Referer` our own pages send.
+A visitor adds to the totals only: no row and no cookie of splown's. (Separately, the public pages are measured anonymously by PostHog, [ADR 0019](0019-public-pages-are-measured-anonymously-with-posthog-through-zabacas-proxy.md): its own record, in its own store, with an id in the browser's `localStorage`; it is not the reading record and holds nothing about a person.) An agent's API or MCP read, a crawler, a link preview and a prefetch add to nothing. Where an open came from is read from the `Referer` our own pages send.
 
 ## Consequences
 
@@ -37,3 +37,5 @@ A visitor adds to the totals only: no row and no cookie of splown's. (Separately
 - The weights are guesses made with 23 pages and 6 likes. They are one object; `daily_totals` (opens per Home view against opens per Latest view) and `post_totals` are what to judge a change by.
 - There is no account deletion yet. When there is, it removes the person's `reading` rows in its own batch.
 - Not kept true by an act: an operator hiding a reply by hand, and a person confirming their address (their earlier likes start to count). Both heal at the next act on the page.
+
+**2026-12-15 (ADR 0018):** the window's walk is of `posts_by_standing_public`, which holds public pages only; an unlisted page is never in Home's window. `posts_by_standing` is kept for the Worker deployed before.

@@ -4,7 +4,7 @@
  *
  * The page policy allows script from this origin and Zabaca's PostHog proxy and nothing else (`script-src 'self'
  * https://m.zabaca.com`, src/layout.ts): the only script a page ever starts is `/app.js`, a file below (it loads PostHog's
- * own array.js from the proxy on the public pages that ask, ADR 0018), so text from a stranger still cannot become script
+ * own array.js from the proxy on the public pages that ask, ADR 0019), so text from a stranger still cannot become script
  * (an inline script is refused, and no route on this host serves anything a stranger wrote as script; strangers' HTML is on
  * another host).
  *
@@ -211,7 +211,7 @@ export const APP_JS = String.raw`// splown's page script: registers the service 
     })
   }
 
-  // Measurement (ADR 0018): PostHog through Zabaca's proxy, anonymous, and only where all three hold: this is the production
+  // Measurement (ADR 0019): PostHog through Zabaca's proxy, anonymous, and only where all three hold: this is the production
   // app origin (so bun run dev, the tests and the workers.dev host send nothing), the page asked for it (the layout's
   // marker, src/layout.ts; a private page, and any page whose address is a secret, never carries it), and the marker says
   // whether a person is signed in and nothing more. There is no identify(): no person profile, no handle, no address.
@@ -243,7 +243,19 @@ export const APP_JS = String.raw`// splown's page script: registers the service 
       advanced_disable_flags: true,
       // In loaded, so the first pageview carries it.
       loaded: function (ph) { ph.register({ signed_in: signedIn }) },
+      // An unlisted page's address is its secret (ADR 0018) and is never measured, but a measured page can be opened FROM one: an
+      // unlisted page sends Referrer-Policy: same-origin, which gives the full address to our own pages, and PostHog reads
+      // document.referrer ($referrer, $session_entry_referrer) and any link's href. Every string in every event leaves the key of
+      // an unlisted address behind before it is sent.
+      before_send: function (event) { return event && hideUnlisted(event) },
     })
+  }
+  function hideUnlisted(value) {
+    if (typeof value === 'string') return value.replace(/[/]p[/][A-Za-z0-9_-]{22}(?![A-Za-z0-9_-])/g, '/p/unlisted')
+    if (value && typeof value === 'object') {
+      for (var name in value) if (Object.prototype.hasOwnProperty.call(value, name)) value[name] = hideUnlisted(value[name])
+    }
+    return value
   }
 
   // The splash closes with a form post (src/web.ts, /welcome) that works with no script. With script the same cookie is set

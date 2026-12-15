@@ -59,8 +59,16 @@ _Avoid_: App, document, upload
 A row in `posts`: either a page (title, optional caption, optional **Link**, one artifact) or a **Reply**. Hidden by the **Operator** (and restorable by them) or deleted by its person; a hidden or deleted post's row stays so replies keep a parent.
 _Avoid_: Text post, link post (refused since 0005)
 
+**Unlisted** (page):
+A page posted so that it is on no list, profile, count or follower mail, and opened only at its **Unlisted address** by anyone who has it, on both doors; its number answers as a number that never existed ([ADR 0018](docs/adr/0018-an-unlisted-page-is-reached-only-by-an-address-of-its-own.md)). The author can make it public (the first time counts as posting) or a public page unlisted. The other state is **public** (`visibility: "public"`). Not the same as hidden, which is the **Operator's** `status`.
+_Avoid_: Unpublished, private, draft, secret, hidden
+
+**Unlisted address**:
+The 22 random characters that find an unlisted post (`posts.unlisted_key`), written in its `page_url` and in `id`; whoever has it can open the page, so it is shared like a password. Kept for good, also once the page is public.
+_Avoid_: Key (that is an **API key**), token, link, secret URL
+
 **Indexable**:
-A post a search engine may be shown: a visible page by an active person, not a reply (`INDEXABLE` in `src/posts.ts`, [ADR 0017](docs/adr/0017-posts-are-indexed-for-everyone-and-the-title-says-whose-site-it-is.md)). Its post page has no `noindex` and a canonical link, and `/sitemap.xml` lists it. The **Artifact host** is never indexed.
+A post a search engine may be shown: a visible, public (not **Unlisted**) page by an active person, not a reply (`INDEXABLE` in `src/posts.ts`, [ADR 0017](docs/adr/0017-posts-are-indexed-for-everyone-and-the-title-says-whose-site-it-is.md)). Its post page has no `noindex` and a canonical link, and `/sitemap.xml` lists it. The **Artifact host** is never indexed.
 
 **Reply**:
 Plain text under a post, the only text post there is.
@@ -109,7 +117,7 @@ What splown keeps about one signed-in person's reading: per page, how often thei
 _Avoid_: History, tracking, view log
 
 **Measurement**:
-PostHog on the public pages, through Zabaca's proxy `m.zabaca.com`: anonymous page views and clicks, with whether the reader is signed in and nothing else about them ([ADR 0018](docs/adr/0018-public-pages-are-measured-anonymously-with-posthog-through-zabacas-proxy.md)). A page asks for it with `layout({ measure: true })`, which writes the marker `/app.js` reads. It is not the reading record, and a person is never identified to it.
+PostHog on the public pages, through Zabaca's proxy `m.zabaca.com`: anonymous page views and clicks, with whether the reader is signed in and nothing else about them ([ADR 0019](docs/adr/0019-public-pages-are-measured-anonymously-with-posthog-through-zabacas-proxy.md)). A page asks for it with `layout({ measure: true })`, which writes the marker `/app.js` reads. **Unlisted pages (and replies under them) are never measured**, and no event carries an unlisted address, not even as the referrer. It is not the reading record, and a person is never identified to it.
 _Avoid_: Analytics, tracking (the reading record is the other thing)
 
 **Totals**:
