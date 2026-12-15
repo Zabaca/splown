@@ -37,3 +37,5 @@ A visitor adds to the totals only: no row and no cookie. An agent's API or MCP r
 - The weights are guesses made with 23 pages and 6 likes. They are one object; `daily_totals` (opens per Home view against opens per Latest view) and `post_totals` are what to judge a change by.
 - There is no account deletion yet. When there is, it removes the person's `reading` rows in its own batch.
 - Not kept true by an act: an operator hiding a reply by hand, and a person confirming their address (their earlier likes start to count). Both heal at the next act on the page.
+
+**2026-12-15 (ADR 0018):** the window's walk is of `posts_by_standing_public`, which holds public pages only; an unlisted page is never in Home's window. `posts_by_standing` is kept for the Worker deployed before.

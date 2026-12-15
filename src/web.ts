@@ -20,13 +20,14 @@
 import { Hono } from 'hono'
 import { mergedInto, personByHandle } from './account'
 import { storeReport } from './api'
+import { isAddress, isUnlisted, parentAddress, postAddress } from './address'
 import { ARTIFACT_SANDBOX } from './artifact'
 import type { Deps, Env, Person } from './db'
 import { ApiError } from './errors'
 import { homeFeed, recordOpen, recordView, startOf } from './home'
 import { ago, html, raw, Raw } from './html'
 import { avatar, brandMark, I, layout, PAGE_COOP, pageCsp } from './layout'
-import { getPost, listPosts, paging, personCounts, TOP_LEVEL, type PostRow } from './posts'
+import { getPostAt, listPosts, LISTED, paging, personCounts, postById, type PostRow } from './posts'
 import { thumbUrl } from './thumb'
 import { crossSite, edgeLimit, limit, originsFor, personActor, readCapped, type AppContext } from './request'
 import { asViewer, button, goto, signedIn, toLogin } from './session'
@@ -68,9 +69,10 @@ type StageMode = 'page' | 'hero'
 function stage(c: AppContext, p: PostRow, mode: StageMode) {
   const origins = originsFor(c)
   const host = mode === 'page' ? linkHost(p.link) : null
+  const address = postAddress(p)
   return html`<figure class="stage">
-<div class="view"><iframe sandbox="${ARTIFACT_SANDBOX}" src="${origins.artifact}/a/${p.id}" title="Page by @${p.handle}" loading="lazy" referrerpolicy="no-referrer" allow=""></iframe></div>
-<figcaption class="plate">${mode === 'hero' ? '' : html`<span class="tally">Runs live</span>`}<span class="sand">${I.shield}Sandboxed user content by @${p.handle}</span>${host ? html`<a class="out" href="${p.link}" target="_blank" rel="noopener noreferrer nofollow ugc" title="${p.link}">${I.out}<span>Open ${host}</span></a>` : ''}<a class="open" href="/p/${p.id}/full">${I.expand}Full screen</a><a href="/p/${p.id}/report" rel="nofollow">${I.flag}Report</a></figcaption>
+<div class="view"><iframe sandbox="${ARTIFACT_SANDBOX}" src="${origins.artifact}/a/${address}" title="Page by @${p.handle}" loading="lazy" referrerpolicy="no-referrer" allow=""></iframe></div>
+<figcaption class="plate">${mode === 'hero' ? '' : html`<span class="tally">Runs live</span>`}<span class="sand">${I.shield}Sandboxed user content by @${p.handle}</span>${host ? html`<a class="out" href="${p.link}" target="_blank" rel="noopener noreferrer nofollow ugc" title="${p.link}">${I.out}<span>Open ${host}</span></a>` : ''}<a class="open" href="/p/${address}/full">${I.expand}Full screen</a><a href="/p/${address}/report" rel="nofollow">${I.flag}Report</a></figcaption>
 </figure>`
 }
 
@@ -82,12 +84,13 @@ function stage(c: AppContext, p: PostRow, mode: StageMode) {
  */
 function thumbnail(c: AppContext, p: PostRow) {
   const origins = originsFor(c)
+  const address = postAddress(p)
   const cover = thumbUrl(origins.artifact, p)
   const poster = p.thumb_param === 1
   const view = cover
     ? html`<img src="${cover}" alt="${p.title ?? `Page by @${p.handle}`}" loading="lazy" decoding="async">`
-    : html`<iframe sandbox="allow-scripts" src="${origins.artifact}/a/${p.id}${poster ? '?thumb' : ''}" class="${poster ? 'poster' : 'live'}" title="Page by @${p.handle}" loading="lazy" referrerpolicy="no-referrer" allow="" tabindex="-1"></iframe>`
-  return html`<div class="thumb">${view}<a class="hit" href="/p/${p.id}" tabindex="-1" aria-hidden="true"></a></div>`
+    : html`<iframe sandbox="allow-scripts" src="${origins.artifact}/a/${address}${poster ? '?thumb' : ''}" class="${poster ? 'poster' : 'live'}" title="Page by @${p.handle}" loading="lazy" referrerpolicy="no-referrer" allow="" tabindex="-1"></iframe>`
+  return html`<div class="thumb">${view}<a class="hit" href="/p/${address}" tabindex="-1" aria-hidden="true"></a></div>`
 }
 
 const nameWithMark = (name: string, verified: boolean) => html`<strong>${name}</strong>${verified ? verifiedMark : ''}`
@@ -104,7 +107,7 @@ function card(c: AppContext, p: PostRow) {
   return html`<article class="vcard">
 ${thumbnail(c, p)}
 <div class="vmeta"><a class="vav" href="/@${p.handle}" tabindex="-1" aria-hidden="true">${avatar(p.handle, p.name)}</a>
-<div class="vtext"><h3><a href="/p/${p.id}">${p.title ?? 'Untitled page'}</a></h3>
+<div class="vtext"><h3><a href="/p/${postAddress(p)}">${p.title ?? 'Untitled page'}</a></h3>
 <p class="vsub"><a href="/@${p.handle}">@${p.handle}</a>${p.verified === 1 ? verifiedMark : ''}</p>
 <p class="vsub">${p.likes > 0 ? html`${countLabel(p.likes, 'like', 'likes')} · ` : ''}<time datetime="${new Date(p.created_at).toISOString()}">${ago(p.created_at, now)}</time></p></div></div>
 </article>`
@@ -115,7 +118,7 @@ const WALL = 12
 
 async function feedRows(c: AppContext, opts: { where?: string; args?: unknown[]; viewerId?: number }) {
   const { limit: size, cursor } = paging((n) => c.req.query(n))
-  return listPosts(c.env.DB, { where: [TOP_LEVEL, opts.where].filter(Boolean).join(' AND '), args: opts.args, cursor, limit: Math.min(size, WALL), viewerId: opts.viewerId })
+  return listPosts(c.env.DB, { where: [LISTED, opts.where].filter(Boolean).join(' AND '), args: opts.args, cursor, limit: Math.min(size, WALL), viewerId: opts.viewerId })
 }
 
 const grid = (c: AppContext, rows: PostRow[], empty: Raw) => (rows.length === 0 ? empty : html`<div class="vgrid">${rows.map((p) => card(c, p))}</div>`)
@@ -161,7 +164,7 @@ function splash(c: AppContext, live: PostRow | null) {
 <div class="stagewrap">
 ${
   live
-    ? html`<p class="showing"><span class="tally">Now showing</span><span>${live.title ? html`<a href="/p/${live.id}">${live.title}</a> by ` : 'By '}<a href="/@${live.handle}">@${live.handle}</a></span></p>${stage(c, live, 'hero')}`
+    ? html`<p class="showing"><span class="tally">Now showing</span><span>${live.title ? html`<a href="/p/${postAddress(live)}">${live.title}</a> by ` : 'By '}<a href="/@${live.handle}">@${live.handle}</a></span></p>${stage(c, live, 'hero')}`
     : html`<div class="nosignal"><div><strong>No signal yet</strong>The first page anyone posts plays here.</div></div>`
 }
 </div>
@@ -182,16 +185,16 @@ const FACTS = html`<div class="facts">
 </div>`
 
 /**
- * The post the splash plays: the one HERO_POST_ID pins (James's pick), while it is a visible top-level artifact; otherwise the
- * newest one. Pinned so a stranger's newest page never sits on the landing by default.
+ * The post the splash plays: the one HERO_POST_ID pins (James's pick), while it is a visible, public top-level artifact (an unlisted
+ * or hidden pick is passed over); otherwise the newest one. Pinned so a stranger's newest page never sits on the landing by default.
  */
 async function heroRows(c: AppContext): Promise<{ rows: PostRow[] }> {
   const pinned = Number(c.env.HERO_POST_ID)
   if (Number.isSafeInteger(pinned) && pinned > 0) {
-    const found = await listPosts(c.env.DB, { where: `${TOP_LEVEL} AND p.id = ?2`, args: [pinned], limit: 1 })
+    const found = await listPosts(c.env.DB, { where: `${LISTED} AND p.id = ?2`, args: [pinned], limit: 1 })
     if (found.rows.length) return found
   }
-  return listPosts(c.env.DB, { where: TOP_LEVEL, limit: 1 })
+  return listPosts(c.env.DB, { where: LISTED, limit: 1 })
 }
 
 web.get('/', async (c) => {
@@ -349,22 +352,26 @@ ${pager(`/@${person.handle}`, nextCursor)}`,
   )
 })
 
+/** The post the path's address names: a public post by its number, or any visible one by its unlisted address. A number that is an unlisted page's finds nothing, as one that never existed does. */
 async function visiblePost(c: AppContext, viewerId?: number) {
-  const raw = c.req.param('id')!
-  if (!/^\d{1,15}$/.test(raw)) return null
-  return getPost(c.env.DB, Number(raw), viewerId)
+  return getPostAt(c.env.DB, c.req.param('id')!, viewerId)
 }
 
+/** What a page at an unlisted address adds to its headers: no referrer that names it leaves the site, and no search engine keeps it (ADR 0018). */
+const UNLISTED_HEADERS = { 'referrer-policy': 'same-origin', 'x-robots-tag': 'noindex' }
+const headersFor = (post: PostRow): Record<string, string> => (isUnlisted(post) ? UNLISTED_HEADERS : {})
+
 const notice = (p: PostRow) =>
-  html`<div class="sandbox">${I.shield}<p>This is user content posted by <a href="/@${p.handle}">@${p.handle}</a>. It is not written or reviewed by us. It runs in a sandbox and cannot reach this site, your cookies or your accounts. <a href="/p/${p.id}/report" rel="nofollow">Report this post</a>.</p></div>`
+  html`<div class="sandbox">${I.shield}<p>This is user content posted by <a href="/@${p.handle}">@${p.handle}</a>. It is not written or reviewed by us. It runs in a sandbox and cannot reach this site, your cookies or your accounts. <a href="/p/${postAddress(p)}/report" rel="nofollow">Report this post</a>.</p></div>`
 
 /** Like and unlike: a form when signed in, plain counts when not. */
 function likeControl(p: PostRow, viewer: Viewer) {
   const label = countLabel(p.likes, 'like', 'likes')
+  const address = postAddress(p)
   if (!viewer) return html`<span>${I.heart}${label}</span>`
   return p.liked === 1
-    ? button(`/p/${p.id}/unlike`, `Liked · ${label}`, { next: `/p/${p.id}`, cls: 'secondary sm on' })
-    : button(`/p/${p.id}/like`, `Like · ${label}`, { next: `/p/${p.id}`, cls: 'secondary sm' })
+    ? button(`/p/${address}/unlike`, `Liked · ${label}`, { next: `/p/${address}`, cls: 'secondary sm on' })
+    : button(`/p/${address}/like`, `Like · ${label}`, { next: `/p/${address}`, cls: 'secondary sm' })
 }
 
 /**
@@ -382,12 +389,19 @@ web.get('/p/:id', async (c) => {
   const { limit: size, cursor } = paging((n) => c.req.query(n))
   const replies = await listPosts(c.env.DB, { where: 'p.reply_to = ?2', args: [post.id], order: 'asc', cursor, limit: Math.min(size, 20), viewerId: viewer?.id })
   const now = c.get('deps').now()
-  const parent = post.reply_to ? await getPost(c.env.DB, post.reply_to) : null
+  const parent = post.reply_to ? await postById(c.env.DB, post.reply_to) : null
   const artifact = post.kind === 'artifact'
-  const follow = await followControl(c, viewer, { id: post.author_id, handle: post.handle }, `/p/${post.id}`)
-  await recordOpen(c, post, viewer?.id)
+  const address = postAddress(post)
+  // THE ONE PLACE this page says it is unlisted (ADR 0018): an unlisted page, and every reply under one, is not indexed, sends no
+  // referrer that names it (`headersFor`, below), and previews when shared but carries no canonical address. The address is the page's
+  // whole secret, so anything that measures pages (a tracker records addresses) must read `unlisted` here, where `layout` is called,
+  // and leave the page alone.
+  const unlisted = isUnlisted(post)
+  const follow = await followControl(c, viewer, { id: post.author_id, handle: post.handle }, `/p/${address}`)
+  // Nothing about who opened an unlisted page is kept: it is on no feed, so no feed's opens or reading record has a use for it.
+  if (!unlisted) await recordOpen(c, post, viewer?.id)
   const replyForm = viewer
-    ? html`<form class="stack reply-form" method="post" action="/p/${post.id}/reply">
+    ? html`<form class="stack reply-form" method="post" action="/p/${address}/reply">
 <label for="text">Reply as @${viewer.handle}</label>
 <textarea id="text" name="text" required maxlength="${SIZES.text}" rows="3"></textarea>
 <button type="submit" class="secondary">Reply</button>
@@ -400,7 +414,9 @@ web.get('/p/:id', async (c) => {
       description: post.body.replace(/\s+/g, ' ').trim().slice(0, 160) || `A post by @${post.handle} on splown.`,
       // What a search engine may index is `post.indexable` (src/posts.ts, ADR 0017): a visible page, not a reply. Everything else, a reply's own page included, says noindex and has no canonical.
       noindex: post.indexable !== 1,
-      canonical: post.indexable === 1 ? canonicalOf(c, `/p/${post.id}`) : undefined,
+      canonical: post.indexable === 1 ? canonicalOf(c, `/p/${address}`) : undefined,
+      // An unlisted page still unfurls in a chat (title, words and cover, no address of its own in the tags), and is never indexed.
+      unfurl: unlisted && artifact,
       ogType: 'article',
       // A shared link shows the cover image when the post has one.
       image: artifact ? (thumbUrl(originsFor(c).artifact, post) ?? undefined) : undefined,
@@ -409,26 +425,29 @@ web.get('/p/:id', async (c) => {
       main: 'page',
       body: html`
 <div class="page-body page-head">
-${parent ? html`<p class="crumb">In reply to <a href="/p/${parent.id}">@${parent.handle}'s post</a></p>` : ''}
+${parent && parentAddress(post) !== null ? html`<p class="crumb">In reply to <a href="/p/${parentAddress(post)}">@${parent.handle}'s post</a></p>` : ''}
 <div class="byline-row">${byline(c, post)}${follow}</div>
+${unlisted ? html`<p class="unlisted"><span class="chip">Unlisted</span><span class="meta">Not on any feed or profile. Only people with this address can open it.</span></p>` : ''}
 ${post.title ? html`<h1>${post.title}</h1>` : ''}
 ${post.body ? html`<p class="text">${post.body}</p>` : ''}
 </div>
 ${artifact ? stage(c, post, 'page') : ''}
 <div class="page-body">
-<div class="foot">${likeControl(post, viewer)}<span>${I.comment}${countLabel(post.replies, 'reply', 'replies')}</span>${artifact ? '' : html`<a class="end" href="/p/${post.id}/report" rel="nofollow">${I.flag}Report</a>`}</div>
+<div class="foot">${likeControl(post, viewer)}<span>${I.comment}${countLabel(post.replies, 'reply', 'replies')}</span>${artifact ? '' : html`<a class="end" href="/p/${address}/report" rel="nofollow">${I.flag}Report</a>`}</div>
 ${artifact ? notice(post) : ''}
 <section class="replies" aria-label="Replies">
 <h2>${countLabel(post.replies, 'reply', 'replies')}</h2>
 ${replyForm}
 ${replies.rows.map(
-  (r) => html`<div class="reply">${avatar(r.handle, r.name)}<div class="col"><div class="who"><a href="/@${r.handle}">${nameWithMark(r.name, r.verified === 1)}</a><span>@${r.handle} · ${ago(r.created_at, now)}</span></div><p class="text">${r.body}</p><div class="foot"><a href="/p/${r.id}">${I.comment}${countLabel(r.replies, 'reply', 'replies')}</a><a href="/p/${r.id}/report" rel="nofollow">${I.flag}Report</a></div></div></div>`,
+  (r) => html`<div class="reply">${avatar(r.handle, r.name)}<div class="col"><div class="who"><a href="/@${r.handle}">${nameWithMark(r.name, r.verified === 1)}</a><span>@${r.handle} · ${ago(r.created_at, now)}</span></div><p class="text">${r.body}</p><div class="foot"><a href="/p/${postAddress(r)}">${I.comment}${countLabel(r.replies, 'reply', 'replies')}</a><a href="/p/${postAddress(r)}/report" rel="nofollow">${I.flag}Report</a></div></div></div>`,
 )}
-${replies.nextCursor ? html`<a class="more" href="/p/${post.id}?cursor=${replies.nextCursor}" rel="next">More replies${I.older}</a>` : ''}
+${replies.nextCursor ? html`<a class="more" href="/p/${address}?cursor=${replies.nextCursor}" rel="next">More replies${I.older}</a>` : ''}
 ${replies.rows.length === 0 ? html`<div class="empty"><strong>No replies yet.</strong>Be the first to say something.</div>` : ''}
 </section>
 </div>`,
     }),
+    200,
+    headersFor(post),
   )
 })
 
@@ -440,16 +459,17 @@ web.get('/p/:id/full', async (c) => {
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><meta name="robots" content="noindex">
 <title>Page by @${post.handle} on splown</title><style>${raw(CSS)}</style></head>
 <body class="full">
-<div class="fullbar"><strong>User content. Not written or reviewed by us.</strong><span>By <a href="/@${post.handle}">@${post.handle}</a>. Sandboxed.</span><div class="fill"><a href="/p/${post.id}">Back to post</a><a href="/p/${post.id}/report" rel="nofollow">Report</a></div></div>
-<iframe sandbox="${ARTIFACT_SANDBOX}" src="${originsFor(c).artifact}/a/${post.id}" title="Page by @${post.handle}" referrerpolicy="no-referrer" allow=""></iframe>
+<div class="fullbar"><strong>User content. Not written or reviewed by us.</strong><span>By <a href="/@${post.handle}">@${post.handle}</a>. Sandboxed.</span><div class="fill"><a href="/p/${postAddress(post)}">Back to post</a><a href="/p/${postAddress(post)}/report" rel="nofollow">Report</a></div></div>
+<iframe sandbox="${ARTIFACT_SANDBOX}" src="${originsFor(c).artifact}/a/${postAddress(post)}" title="Page by @${post.handle}" referrerpolicy="no-referrer" allow=""></iframe>
 </body></html>`
-  return page(c, doc)
+  return page(c, doc, 200, headersFor(post))
 })
 
 web.get('/p/:id/report', async (c) => {
   const viewer = await signedIn(c)
   const post = await visiblePost(c)
   if (!post) return notFoundPage(c, viewer)
+  const address = postAddress(post)
   return page(
     c,
     layout({
@@ -458,15 +478,17 @@ web.get('/p/:id/report', async (c) => {
       width: 'narrow',
       viewer: asViewer(viewer),
       body: html`
-<p class="crumb"><a href="/p/${post.id}">Back to the post</a></p>
+<p class="crumb"><a href="/p/${address}">Back to the post</a></p>
 <h1>Report a post</h1>
-<p class="lede">Post ${post.id} by @${post.handle}${post.title ? html`: "${post.title}"` : ''}. Say what is wrong. A person reads every report; nothing is hidden automatically.</p>
-<form class="report" method="post" action="/p/${post.id}/report">
+<p class="lede">${isUnlisted(post) ? 'An unlisted post' : `Post ${post.id}`} by @${post.handle}${post.title ? html`: "${post.title}"` : ''}. Say what is wrong. A person reads every report; nothing is hidden automatically.</p>
+<form class="report" method="post" action="/p/${address}/report">
 <label for="reason">What is wrong with it?</label>
 <textarea id="reason" name="reason" required minlength="3" maxlength="1000"></textarea>
 <button type="submit">Send report</button>
 </form>`,
     }),
+    200,
+    headersFor(post),
   )
 })
 
@@ -474,6 +496,7 @@ web.post('/p/:id/report', async (c) => {
   const viewer = await signedIn(c)
   const post = await visiblePost(c)
   if (!post) return notFoundPage(c, viewer)
+  const address = postAddress(post)
   try {
     // In this order, each before the next costs anything: refuse another site's post, count the limit, then read a
     // body that is capped, and only then look at what it says.
@@ -489,18 +512,18 @@ web.post('/p/:id/report', async (c) => {
     if (Number(c.req.header('content-length') ?? '0') > SIZES.smallBody) throw tooBig()
     const text = await readCapped(c.req.raw, SIZES.smallBody, tooBig)
     const reason = parseReason({ reason: new URLSearchParams(text).get('reason') ?? undefined })
-    await storeReport(c, post.id, reason, viewer?.id ?? null)
+    await storeReport(c, address, reason, viewer?.id ?? null)
   } catch (error) {
     if (error instanceof ApiError) {
       return c.body(
-        layout({ title: 'Report not sent', noindex: true, width: 'narrow', viewer: asViewer(viewer), body: html`<h1>Report not sent</h1><p class="lede">${error.message} ${error.hint}</p><p><a class="btn secondary" href="/p/${post.id}/report">Try again</a></p>` }).s,
+        layout({ title: 'Report not sent', noindex: true, width: 'narrow', viewer: asViewer(viewer), body: html`<h1>Report not sent</h1><p class="lede">${error.message} ${error.hint}</p><p><a class="btn secondary" href="/p/${address}/report">Try again</a></p>` }).s,
         error.status as 400,
-        { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': pageCsp(originsFor(c).artifact), ...(error.status === 429 ? { 'retry-after': String(error.extra.retry_after_seconds ?? 60) } : {}) },
+        { ...headersFor(post), 'content-type': 'text/html; charset=utf-8', 'content-security-policy': pageCsp(originsFor(c).artifact), ...(error.status === 429 ? { 'retry-after': String(error.extra.retry_after_seconds ?? 60) } : {}) },
       )
     }
     throw error
   }
-  return page(c, layout({ title: 'Report sent', noindex: true, width: 'narrow', viewer: asViewer(viewer), body: html`<h1>Thank you</h1><p class="lede">Your report is stored for a person to read.</p><p><a class="btn secondary" href="/p/${post.id}">Back to the post</a></p>` }))
+  return page(c, layout({ title: 'Report sent', noindex: true, width: 'narrow', viewer: asViewer(viewer), body: html`<h1>Thank you</h1><p class="lede">Your report is stored for a person to read.</p><p><a class="btn secondary" href="/p/${address}">Back to the post</a></p>` }), 200, headersFor(post))
 })
 
 export function notFoundPage(c: AppContext, viewer: Viewer | null = null) {

@@ -10,6 +10,7 @@
  */
 import { Hono } from 'hono'
 import { type Me } from './account'
+import { noticePostAddress } from './address'
 import type { Deps, Env } from './db'
 import { ApiError, invalid } from './errors'
 import { ago, html, raw, Raw } from './html'
@@ -62,7 +63,7 @@ function groupRow(g: Group, now: number): Raw {
   const newest = g.rows[0]!
   const kind = newest.kind
   const label = labelOf(newest)
-  const what = kind === 'follow' ? '' : html` <a href="/p/${newest.post_id}">${label || 'a post'}</a>`
+  const what = kind === 'follow' ? '' : html` <a href="/p/${noticePostAddress(newest)}">${label || 'a post'}</a>`
   const quote = kind === 'reply' && newest.reply_body ? html`<p class="quote">${snippet(newest.reply_body, 200)}</p>` : ''
   return html`<article class="note ${kind}${g.unread ? ' unread' : ''}"><span class="glyph">${GLYPH[kind]}</span>
 <div><p class="says">${people(g.rows)} ${verb({ kind, post_is_reply: newest.post_is_reply })}${what}</p>${quote}</div>

@@ -14,6 +14,7 @@
  * Without `VAPID_PRIVATE_KEY` (or with one that is not a whole P-256 key) nothing is ever sent and the activity page does
  * not offer push; the in-app activity works regardless.
  */
+import { noticePostAddress, type Visibility } from './address'
 import { bytesOf } from './base64url'
 import type { Db, Deps, Env } from './db'
 import type { Made } from './notify'
@@ -231,7 +232,7 @@ export async function sendToDevices(env: Env, deps: Deps, devices: DeviceRow[], 
 /** At most one push per person per kind in this long. */
 export const PUSH_WINDOW_MS = 60_000
 
-type Item = { id: number; handle: string; post_id: number | null; post_title: string | null; post_body: string | null; post_is_reply: number | null }
+type Item = { id: number; handle: string; post_id: number | null; post_title: string | null; post_body: string | null; post_is_reply: number | null; post_visibility: Visibility | null; post_key: string | null }
 
 const PLURAL: Record<NoticeKind, [string, string]> = { like: ['like', 'likes'], reply: ['reply', 'replies'], follow: ['follower', 'followers'] }
 
@@ -244,7 +245,8 @@ export function compose(kind: NoticeKind, items: Item[]): Message {
     const named = label ? `“${label}”` : ''
     const title = `@${first.handle} ${verb({ kind, post_is_reply: first.post_is_reply })}`
     if (kind === 'follow') return { title, body: 'See what they have made.', tag, path: `/@${first.handle}` }
-    return { title, body: named, tag, path: `/p/${first.post_id}` }
+    // The page's own address: an unlisted page is opened at its unlisted address, which its person already holds, never at its number.
+    return { title, body: named, tag, path: `/p/${noticePostAddress({ post_id: first.post_id, post_visibility: first.post_visibility, post_key: first.post_key })}` }
   }
   const who = [...new Set(items.map((i) => `@${i.handle}`))]
   const others = who.length - 2
@@ -279,7 +281,8 @@ export async function announcePush(env: Env, deps: Deps, made: Made): Promise<vo
   const since = sent ? sent.last_id : made.id - 1
   const { results } = await db
     .prepare(
-      `SELECT n.id, a.handle, n.post_id, p.title AS post_title, p.body AS post_body, p.reply_to IS NOT NULL AS post_is_reply
+      `SELECT n.id, a.handle, n.post_id, p.title AS post_title, p.body AS post_body, p.reply_to IS NOT NULL AS post_is_reply,
+              p.visibility AS post_visibility, p.unlisted_key AS post_key
        FROM notifications n JOIN accounts a ON a.id = n.actor_id LEFT JOIN posts p ON p.id = n.post_id
        WHERE n.recipient_id = ? AND n.kind = ? AND n.id > ? ORDER BY n.id DESC LIMIT 100`,
     )

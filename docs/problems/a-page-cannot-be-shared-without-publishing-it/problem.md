@@ -4,7 +4,7 @@ description: Every page a person or their agent posts goes straight onto Home, L
 impact: People who want to show a page to someone in particular post it somewhere else, or post it to everyone and delete it afterwards. An agent told "make this and send it to Ana" can only publish it to all of splown. Once outside people use splown, a page meant for one person reaches strangers' feeds and inboxes, and deleting it is the only undo.
 severity: mid
 evidence: James, 2026-12-15 ("i'd like to be able to support unpublished posts so people can use as a way to share without making it public in to the feed. i understand that people can still guess. potentially this means we change to uuid"). Code read 2026-12-15, below.
-status: open
+status: closed
 ---
 
 ## What is there today (read from the code, 2026-12-15)

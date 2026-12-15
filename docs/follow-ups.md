@@ -13,6 +13,14 @@ Review findings and known gaps not yet fixed, newest review first. A fix removes
 
   An empty `result` means it is gone, and its DNS record with it (a custom domain owns its record). If it lists `feed.zabaca.com`, delete it by its `id` (`DELETE .../workers/domains/<id>`), then, with a token that has DNS edit on zabaca.com, look up the zone and delete any `feed.zabaca.com` record still listed (`/zones?name=zabaca.com`, then `/zones/$ZONE/dns_records?name=feed.zabaca.com`). The Advanced Certificate left behind is harmless. Nothing else of zabaca.com is touched: MX and SPF at the apex stay Google's.
 
+## From the review of the unlisted build (2026-12-15, ADR 0018)
+
+- **A replies cursor is an unlisted reply's number.** `next_cursor` of `GET /api/posts/{id}/replies` (and the other paged lists) is the last row's integer id as text (`src/posts.ts`, `nextCursor`). For a page of replies under an unlisted page it is the number of an unlisted reply. A reader of those replies already holds the page's address, and the number opens nothing, but it is the number of an unlisted post written into a response. Make the cursor opaque (or keyed to the position in the list) before it matters.
+- **The address lint has blind spots** (`test/unlisted.test.ts`, "no address is written by hand"). It matches only a template literal of the form `/p/${...id}` (and `/a/`, `/t/`). It does not see a cursor (above), string concatenation (`'/p/' + row.id`), a number turned to text first (`String(row.id)` or `` `${row.id}` `` handed to something that builds the path), or an id passed on to a helper that builds the path. A new place that writes a post's number in any of those ways leaks only for an unlisted post, so it passes every test of a public one; the "number appears nowhere" scans in the same file are the other half of the guard and read only what they are pointed at.
+- nit: the replies list on a post page (`src/web.ts`, the `postAddress(r)` in the replies map) writes each reply's address directly, not through `addressable()`, so a reply that is unlisted with no address would still take that page down. Nothing writes that state today.
+- nit: `reply_to` on a reply can be `null` (a public reply left under an unlisted page), and neither `/skill.md` nor `/openapi.json` says so. `type: "reply"` still says what it is.
+- nit: `insertReply` reads the stored address back with a second SELECT; `RETURNING unlisted_key` on the insert saves the read.
+
 ## From the moderation build (2026-12-12, ADR 0016)
 
 - Suspending a person is still SQL on the live database (ADR 0002). Give `/moderation` a suspend and a lift, with a reason kept, the way it hides a post.

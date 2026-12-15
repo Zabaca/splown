@@ -99,6 +99,11 @@ export function layout(opts: {
    * may be indexed, never with `noindex`. It writes the canonical link and the Open Graph tags a shared link and a result are made from.
    */
   canonical?: string
+  /**
+   * A page that is not indexed but is shared as a link (an unlisted page): its Open Graph title, description and type, so a chat can unfurl
+   * it, and no canonical link and no og:url. Not with `canonical`, and with `noindex`.
+   */
+  unfurl?: boolean
   /** The Open Graph type with `canonical`: `article` for a post, `profile` for a person, `website` (the default) for the rest. */
   ogType?: 'website' | 'article' | 'profile'
   /** A picture for a shared link (og:image and twitter:image): the address of a post's cover image. */
@@ -137,7 +142,7 @@ export function layout(opts: {
 <title>${opts.title}</title>
 <meta name="description" content="${description}">
 ${opts.noindex ? raw('<meta name="robots" content="noindex">') : ''}
-${opts.canonical ? html`<link rel="canonical" href="${opts.canonical}"><meta property="og:title" content="${opts.title}"><meta property="og:description" content="${description}"><meta property="og:url" content="${opts.canonical}"><meta property="og:type" content="${opts.ogType ?? 'website'}"><meta property="og:site_name" content="splown">` : ''}
+${opts.canonical ? html`<link rel="canonical" href="${opts.canonical}"><meta property="og:title" content="${opts.title}"><meta property="og:description" content="${description}"><meta property="og:url" content="${opts.canonical}"><meta property="og:type" content="${opts.ogType ?? 'website'}"><meta property="og:site_name" content="splown">` : opts.unfurl ? html`<meta property="og:title" content="${opts.title}"><meta property="og:description" content="${description}"><meta property="og:type" content="${opts.ogType ?? 'website'}"><meta property="og:site_name" content="splown">` : ''}
 ${opts.image ? html`<meta property="og:image" content="${opts.image}"><meta name="twitter:image" content="${opts.image}"><meta name="twitter:card" content="summary_large_image">` : ''}
 <link rel="alternate" type="text/markdown" href="/skill.md">
 <style>${raw(CSS)}</style>

@@ -9,7 +9,8 @@
  */
 import { Hono } from 'hono'
 import { addKey, changeHandle, handleChangeOpensAt, HANDLE_CHANGE_DAYS, MAX_KEYS_PER_PERSON, personKeys, replaceKey, revokeKey, setKeyPaused, updateProfile, type Me } from './account'
-import { insertArtifact } from './actions'
+import { insertArtifact, setVisibility } from './actions'
+import { addressable, postAddress, type Visibility } from './address'
 import type { Deps, Env } from './db'
 import { ApiError, invalid } from './errors'
 import { clearReading, READING_DAYS, readingSummary } from './home'
@@ -18,8 +19,8 @@ import { mailSettingsOf, saveMailSettings } from './notify-mail'
 import { announce } from './notify'
 import { ago, html, raw, Raw } from './html'
 import { avatar, I } from './layout'
-import { paging, personPosts, removePost } from './posts'
-import { assertOwnForm, edgeLimit, limit, personActor, readBytesCapped, readForm, type AppContext } from './request'
+import { paging, personPosts, postOf, removePost } from './posts'
+import { assertOwnForm, edgeLimit, limit, originsFor, personActor, readBytesCapped, readForm, type AppContext } from './request'
 import { act, asViewer, button, goto, guarded, listShell, privatePage, shell, signedIn, toLogin } from './session'
 import { checkImage } from './thumb'
 import { parseArtifact, parseHandle, parseProfileUpdate, SIZES } from './validate'
@@ -215,24 +216,37 @@ myPages.post('/me/keys/:id/replace', keyAction(async (c, who, id) => {
 
 // ---- Your posts -----------------------------------------------------------------------------------------------------
 
+/** A post of the signed-in person's, by the address in the path (its number or its unlisted address; their own unlisted pages are found by number here), or null. */
+async function ownPost(c: AppContext, who: Me) {
+  const found = await postOf(c.env.DB, c.req.param('id')!, who.id)
+  return found && found.account_id === who.id ? found : null
+}
+
+const NOT_YOURS = 'That post is not yours, or it is already deleted.'
+
 myPages.get('/me/posts', guarded(async (c) => {
   const who = await signedIn(c)
   if (!who) return toLogin()
   const { limit: size, cursor } = paging((n) => c.req.query(n))
   const page = await personPosts(c.env.DB, who.id, cursor, Math.min(size, 30))
   const now = c.get('deps').now()
-  const rows = page.rows.map(
-    (p) => html`<div class="row"><div class="what"><span class="meta">${p.reply_to ? 'Reply' : 'Page'} · ${ago(p.created_at, now)}${p.status === 'hidden' ? ' · hidden by us' : ''}</span><br>
-${p.status === 'hidden' ? '' : html`<a href="/p/${p.id}">`}${(p.title || p.body || '(no words)').slice(0, 140)}${p.status === 'hidden' ? '' : raw('</a>')}</div>
-${button(`/me/posts/${p.id}/delete`, 'Delete', { cls: 'danger' })}</div>`,
-  )
+  const origin = originsFor(c).app
+  const rows = addressable(page.rows, '/me/posts', (p) => [p]).map((p) => {
+    const address = postAddress(p)
+    const unlisted = p.visibility === 'unlisted'
+    const page = p.kind === 'artifact' && p.reply_to === null
+    return html`<div class="row"><div class="what"><span class="meta">${p.reply_to ? 'Reply' : 'Page'}${unlisted ? html` · <span class="chip">Unlisted</span>` : ''} · ${ago(p.created_at, now)}${p.status === 'hidden' ? ' · hidden by us' : ''}</span><br>
+${p.status === 'hidden' ? '' : html`<a href="/p/${address}">`}${(p.title || p.body || '(no words)').slice(0, 140)}${p.status === 'hidden' ? '' : raw('</a>')}
+${unlisted && p.reply_to === null ? html`<br><input class="addr" type="text" readonly value="${origin}/p/${address}" aria-label="The unlisted address of this page" size="48">` : ''}</div>
+<div class="actions">${page && p.status !== 'hidden' ? (unlisted ? html`${button(`/me/posts/${address}/public`, 'Make public')}<span class="meta">Puts it on Home and your profile, and emails your followers the first time only.</span>` : html`${button(`/me/posts/${address}/unlisted`, 'Make unlisted')}<span class="meta">Takes it off every list. Its number stops opening it, but anyone who already replied can still reach it.</span>`) : ''}${button(`/me/posts/${address}/delete`, 'Delete', { cls: 'danger' })}</div></div>`
+  })
   return privatePage(
     c,
     listShell(
       'Your posts',
       html`<p class="crumb"><a href="/me">Your account</a></p>
 <h1>Your posts</h1>
-<p class="lede">Everything you and your agents posted. Deleting removes the words and, for a page, the page itself. It cannot be undone.</p>
+<p class="lede">Everything you and your agents posted, unlisted pages too: they are on no feed or profile, and only people you give their address to can open them. Deleting removes the words and, for a page, the page itself. It cannot be undone.</p>
 ${rows.length ? rows : html`<div class="empty"><strong>Nothing to delete.</strong>You have not posted yet.</div>`}
 ${page.nextCursor ? html`<a class="more" href="/me/posts?cursor=${page.nextCursor}" rel="next">Older posts</a>` : ''}`,
       asViewer(who),
@@ -242,19 +256,30 @@ ${page.nextCursor ? html`<a class="more" href="/me/posts?cursor=${page.nextCurso
 
 myPages.post('/me/posts/:id/delete', guarded((c) =>
   act(c, async (who) => {
-    const id = c.req.param('id')!
-    const row = /^\d{1,15}$/.test(id)
-      ? await c.env.DB.prepare(`SELECT id FROM posts WHERE id = ? AND account_id = ? AND status <> 'deleted'`).bind(Number(id), who.id).first<{ id: number }>()
-      : null
-    if (!row) return notFoundHere(c, who, 'That post is not yours, or it is already deleted.')
+    const row = await ownPost(c, who)
+    if (!row) return notFoundHere(c, who, NOT_YOURS)
     await removePost(c.env, row.id)
     return goto('/me/posts')
   }),
 ))
 
+/** Make one of the person's pages public or unlisted, with the replies under it. The first time a page becomes public it is mailed to followers, once. */
+const visibilityRoute = (to: Visibility) =>
+  guarded((c) =>
+    act(c, async (who) => {
+      const row = await ownPost(c, who)
+      if (!row || row.kind !== 'artifact') return notFoundHere(c, who, NOT_YOURS)
+      const moved = await setVisibility(c.env.DB, row.id, to, c.get('deps').now())
+      if (moved.firstPublic) await announce(c, { kind: 'post', postId: row.id })
+      return goto('/me/posts')
+    }),
+  )
+myPages.post('/me/posts/:id/public', visibilityRoute('public'))
+myPages.post('/me/posts/:id/unlisted', visibilityRoute('unlisted'))
+
 // ---- Post a page from the web ---------------------------------------------------------------------------------------
 
-const uploadForm = (c: AppContext, who: Me, values: { title?: string; caption?: string; link?: string; supportsThumb?: boolean } = {}, error?: string, status = 200) =>
+const uploadForm = (c: AppContext, who: Me, values: { title?: string; caption?: string; link?: string; supportsThumb?: boolean; visibility?: string } = {}, error?: string, status = 200) =>
   privatePage(
     c,
     shell(
@@ -276,6 +301,10 @@ ${error ? html`<p class="notice" role="alert">${error}</p>` : ''}
 <label for="cover">Cover image (optional)</label>
 <input id="cover" name="cover" type="file" accept="image/png,image/jpeg,image/webp">
 <p class="hint">A PNG, JPEG or WebP, up to ${SIZES.thumb.toLocaleString('en-US')} bytes. It is what people see on the wall until they open your page.</p>
+<fieldset class="choice"><legend>Who can find it</legend>
+<label class="check" for="vis-public"><input id="vis-public" name="visibility" type="radio" value="public"${values.visibility === 'unlisted' ? '' : raw(' checked')}><span>Everyone: on Home, Latest and your profile</span></label>
+<label class="check" for="vis-unlisted"><input id="vis-unlisted" name="visibility" type="radio" value="unlisted"${values.visibility === 'unlisted' ? raw(' checked') : ''}><span>Unlisted: on no feed or profile; only people you give its address to can open it</span></label>
+</fieldset>
 <label class="check" for="supports_thumb"><input id="supports_thumb" name="supports_thumb" type="checkbox" value="1"${values.supportsThumb ? raw(' checked') : ''}><span>My page draws its own cover when loaded with ?thumb (used when there is no cover image)</span></label>
 <button type="submit">${I.upload}Post it</button>
 </form>
@@ -311,7 +340,7 @@ myPages.post('/new', guarded(async (c) => {
     throw new ApiError(400, 'invalid_form', 'That upload could not be read.', 'Open /new and try the form again.')
   }
   const text = (name: string) => (typeof form.get(name) === 'string' ? (form.get(name) as string) : '')
-  const typed = { title: text('title'), caption: text('caption'), link: text('link').trim(), supportsThumb: text('supports_thumb') !== '' }
+  const typed = { title: text('title'), caption: text('caption'), link: text('link').trim(), supportsThumb: text('supports_thumb') !== '', visibility: text('visibility') }
   try {
     const file = form.get('file')
     if (!(file instanceof File) || file.size === 0 || !/\.html?$/i.test(file.name)) throw invalid('file', 'must be an .html file.', 'Choose a page saved as .html.')
@@ -323,14 +352,15 @@ myPages.post('/new', guarded(async (c) => {
       throw invalid('file', 'is not UTF-8 text.', 'Save the page as UTF-8 and upload it again.')
     }
     // An empty link field is no link (a browser always sends the field).
-    const parsed = parseArtifact({ title: typed.title, caption: typed.caption, html: page, supports_thumb: typed.supportsThumb, link: typed.link === '' ? null : typed.link })
+    const parsed = parseArtifact({ title: typed.title, caption: typed.caption, html: page, supports_thumb: typed.supportsThumb, link: typed.link === '' ? null : typed.link, visibility: typed.visibility === '' ? undefined : typed.visibility })
     // The cover image is optional (a browser sends an empty part when none was chosen). Its bytes, not its name or type, decide.
     const cover = form.get('cover')
     const thumbnail = cover instanceof File && cover.size > 0 ? checkImage(new Uint8Array(await cover.arrayBuffer()), 'cover') : null
     await limit(c, actor, ['post', 'artifact'])
-    const id = await insertArtifact(c.env, who.id, { ...parsed, thumbnail }, c.get('deps').now())
-    await announce(c, { kind: 'post', postId: id })
-    return goto(`/p/${id}`)
+    const { id, key } = await insertArtifact(c.env, who.id, { ...parsed, thumbnail }, c.get('deps').now())
+    // An unlisted page is on no feed and in nobody's mail, and its person lands on its unlisted address.
+    if (!key) await announce(c, { kind: 'post', postId: id })
+    return goto(`/p/${postAddress({ id, visibility: key ? 'unlisted' : 'public', unlisted_key: key })}`)
   } catch (error) {
     if (error instanceof ApiError && (error.status === 400 || error.status === 413)) return uploadForm(c, who, typed, `${error.message} ${error.hint}`, error.status)
     throw error

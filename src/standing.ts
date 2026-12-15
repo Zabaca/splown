@@ -12,15 +12,18 @@ import { standingOf } from './ranking'
 
 type Inputs = { id: number; created_at: number; likes: number; replies: number; cover: number; first: number; shown: number; opened: number }
 
-// Likes and replies count when they are another person's and that person has confirmed an address.
+// Likes and replies count when they are another person's and that person has confirmed an address. A page's hour is when it became public
+// (`public_at`, set by the first change from unlisted to public) and otherwise when it was posted; an unlisted page is not another's
+// first, so the first-page lift goes to a person's first public page (ADR 0018).
 const INPUTS = `
-  SELECT p.id, p.created_at,
+  SELECT p.id, COALESCE(p.public_at, p.created_at) AS created_at,
     (SELECT COUNT(*) FROM likes l JOIN accounts x ON x.id = l.account_id
       WHERE l.post_id = p.id AND l.account_id <> p.account_id AND x.email IS NOT NULL AND x.status = 'active') AS likes,
     (SELECT COUNT(*) FROM posts r JOIN accounts x ON x.id = r.account_id
       WHERE r.reply_to = p.id AND r.status = 'visible' AND r.account_id <> p.account_id AND x.email IS NOT NULL AND x.status = 'active') AS replies,
     COALESCE((SELECT art.thumb_key IS NOT NULL OR art.thumb_param = 1 FROM artifacts art WHERE art.post_id = p.id), 0) AS cover,
-    NOT EXISTS (SELECT 1 FROM posts f WHERE f.account_id = p.account_id AND f.id < p.id AND f.reply_to IS NULL AND f.kind = 'artifact') AS first,
+    NOT EXISTS (SELECT 1 FROM posts f WHERE f.account_id = p.account_id AND f.reply_to IS NULL AND f.kind = 'artifact' AND f.visibility = 'public'
+      AND (COALESCE(f.public_at, f.created_at) < COALESCE(p.public_at, p.created_at) OR (COALESCE(f.public_at, f.created_at) = COALESCE(p.public_at, p.created_at) AND f.id < p.id))) AS first,
     COALESCE(t.shown, 0) AS shown, COALESCE(t.opened, 0) AS opened
   FROM posts p LEFT JOIN post_totals t ON t.post_id = p.id
   WHERE p.reply_to IS NULL AND p.kind = 'artifact' AND p.status <> 'deleted'`
