@@ -9,6 +9,12 @@ Failure modes that come from how splown is built: what a change can break even w
 - A post's link is drawn only by `stage()`, from `linkHost()`, which checks the stored value again with `parseLink`. Its label is the host and nothing a stranger wrote; a title or caption in the label would let the words name one site and the address another. The address reaches the page only through the `html` tag's escaping.
 - A frame of an artifact is written by `stage()` (full) or `thumbnail()` (card) in `src/web.ts`, never by hand elsewhere, or it loses the notice and report link or the sandbox.
 
+**What search engines may find** (`INDEXABLE` in `src/posts.ts`, `src/sitemap.ts`; ADR 0017)
+- Whether a post is indexable is written once, as `INDEXABLE`, and read from the post row's `indexable` column and by the sitemap's `WHERE`. A second copy of the rule (a page that decides for itself, a sitemap query with its own conditions) lets a page be listed that its own page marks `noindex`, or the reverse. A new kind of post (unlisted) changes it there.
+- A page that may be indexed gets its address through `canonical` in `layout()` and never carries `noindex`; a page with `noindex` carries no canonical link. A canonical address is `APP_ORIGIN` and a path, never the request's query or host.
+- A post page's title is `pageTitle` in `src/web.ts`: the author's, then " by @handle on splown". Dropping the suffix lets "Sign in to Google" be a tab and a search result under our name. The full-screen view keeps the plain label.
+- The artifact host stays `Disallow: /` (but covers) and `X-Robots-Tag: noindex`; the sitemap is the app origin's and must never list an `/a/` address.
+
 **The frame shim** (`src/artifact-shim.ts`, `withFrameShim`)
 - It must land right after the doctype, ahead of the author's first script, or a carousel's `scrollIntoView` runs before it and scrolls the feed again. It replaces only `scrollIntoView` and `focus`, and listens for `click` to give an outside link `target="_blank"`; anything more is a change to strangers' pages.
 - The click listener only sets attributes and lets the browser follow the link, so a page's own `preventDefault` still wins and `#anchor` links stay in the frame. It is a convenience, not a defence: a page can call `window.open` itself, and what protects the reader's tab is the sandbox and the opener policy above.

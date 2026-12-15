@@ -33,14 +33,28 @@ export type PostRow = {
   /** The page's one outside link (https, checked by `parseLink` when it was set), or null. */
   link: string | null
   liked: number
+  /** 1 when a search engine may be shown this post (`INDEXABLE`), else 0. */
+  indexable: number
 }
+
+/** The WHERE of a top-level timeline: artifacts only (a reply is read in its thread). */
+export const TOP_LEVEL = `p.reply_to IS NULL AND p.kind = 'artifact'`
+
+/**
+ * Whether a post may be found by a search engine, the one rule behind both the post page (no `noindex`, a canonical link) and
+ * `/sitemap.xml` (src/sitemap.ts): a visible page, by an active person, that is not a reply (ADR 0017). It is SQL over `p` (posts)
+ * and `a` (accounts), and `SELECT` below carries it as the `indexable` column, so the page reads the rule from the row and
+ * nothing re-derives it. A post that is reachable by link but kept out of every feed (unlisted, planned) adds its one condition here.
+ */
+export const INDEXABLE = `p.status = 'visible' AND a.status = 'active' AND ${TOP_LEVEL}`
 
 const SELECT = `
   SELECT p.id, p.kind, p.title, p.body, p.link, p.reply_to, p.created_at, a.id AS author_id, a.handle, a.name, a.email IS NOT NULL AS verified,
     (SELECT COUNT(*) FROM likes l WHERE l.post_id = p.id) AS likes,
     (SELECT COUNT(*) FROM posts r WHERE r.reply_to = p.id AND r.status = 'visible') AS replies,
     art.bytes AS bytes, art.thumb_key AS thumb_key, COALESCE(art.thumb_param, 0) AS thumb_param,
-    CASE WHEN ?1 IS NOT NULL AND EXISTS (SELECT 1 FROM likes m WHERE m.post_id = p.id AND m.account_id = ?1) THEN 1 ELSE 0 END AS liked
+    CASE WHEN ?1 IS NOT NULL AND EXISTS (SELECT 1 FROM likes m WHERE m.post_id = p.id AND m.account_id = ?1) THEN 1 ELSE 0 END AS liked,
+    CASE WHEN ${INDEXABLE} THEN 1 ELSE 0 END AS indexable
   FROM posts p
   JOIN accounts a ON a.id = p.account_id
   LEFT JOIN artifacts art ON art.post_id = p.id
@@ -80,9 +94,6 @@ export async function getPost(db: Db, id: number, viewerId?: number): Promise<Po
   const { rows } = await listPosts(db, { where: 'p.id = ?2', args: [id], limit: 1, viewerId })
   return rows[0] ?? null
 }
-
-/** The WHERE of a top-level timeline: artifacts only (a reply is read in its thread). */
-export const TOP_LEVEL = `p.reply_to IS NULL AND p.kind = 'artifact'`
 
 /** `limit` and `cursor` from a query string, or the error an agent can fix. */
 export function paging(query: (name: string) => string | undefined): { limit: number; cursor?: number } {

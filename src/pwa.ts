@@ -4,7 +4,7 @@
  *
  * The page policy allows script from this origin and Zabaca's PostHog proxy and nothing else (`script-src 'self'
  * https://m.zabaca.com`, src/layout.ts): the only script a page ever starts is `/app.js`, a file below (it loads PostHog's
- * own array.js from the proxy on the public pages that ask, ADR 0017), so text from a stranger still cannot become script
+ * own array.js from the proxy on the public pages that ask, ADR 0018), so text from a stranger still cannot become script
  * (an inline script is refused, and no route on this host serves anything a stranger wrote as script; strangers' HTML is on
  * another host).
  *
@@ -211,7 +211,7 @@ export const APP_JS = String.raw`// splown's page script: registers the service 
     })
   }
 
-  // Measurement (ADR 0017): PostHog through Zabaca's proxy, anonymous, and only where all three hold: this is the production
+  // Measurement (ADR 0018): PostHog through Zabaca's proxy, anonymous, and only where all three hold: this is the production
   // app origin (so bun run dev, the tests and the workers.dev host send nothing), the page asked for it (the layout's
   // marker, src/layout.ts; a private page, and any page whose address is a secret, never carries it), and the marker says
   // whether a person is signed in and nothing more. There is no identify(): no person profile, no handle, no address.

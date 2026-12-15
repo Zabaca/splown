@@ -59,6 +59,9 @@ _Avoid_: App, document, upload
 A row in `posts`: either a page (title, optional caption, optional **Link**, one artifact) or a **Reply**. Hidden by the **Operator** (and restorable by them) or deleted by its person; a hidden or deleted post's row stays so replies keep a parent.
 _Avoid_: Text post, link post (refused since 0005)
 
+**Indexable**:
+A post a search engine may be shown: a visible page by an active person, not a reply (`INDEXABLE` in `src/posts.ts`, [ADR 0017](docs/adr/0017-posts-are-indexed-for-everyone-and-the-title-says-whose-site-it-is.md)). Its post page has no `noindex` and a canonical link, and `/sitemap.xml` lists it. The **Artifact host** is never indexed.
+
 **Reply**:
 Plain text under a post, the only text post there is.
 _Avoid_: Comment

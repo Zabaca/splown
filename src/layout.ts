@@ -10,7 +10,7 @@ import { CSS } from './style'
 
 /**
  * Zabaca's first-party PostHog proxy, the one origin besides our own that a page may load script from and send to (James,
- * 2026-12-15; docs/adr/0017-pages-are-measured-anonymously-with-posthog.md). It is the same on every page's policy, but
+ * 2026-12-15; docs/adr/0018-public-pages-are-measured-anonymously-with-posthog-through-zabacas-proxy.md). It is the same on every page's policy, but
  * only /app.js uses it, and only on a page that carries the marker below.
  */
 export const MEASURE_ORIGIN = 'https://m.zabaca.com'
@@ -103,6 +103,13 @@ export function layout(opts: {
   nav?: 'all' | 'latest' | 'following' | 'activity' | 'about'
   body: Raw
   noindex?: boolean
+  /**
+   * The address a search engine should index this page at, whole (`APP_ORIGIN` and a path, never a query): given only by a page that
+   * may be indexed, never with `noindex`. It writes the canonical link and the Open Graph tags a shared link and a result are made from.
+   */
+  canonical?: string
+  /** The Open Graph type with `canonical`: `article` for a post, `profile` for a person, `website` (the default) for the rest. */
+  ogType?: 'website' | 'article' | 'profile'
   /** A picture for a shared link (og:image and twitter:image): the address of a post's cover image. */
   image?: string
   /** The first-visit splash: it is the whole page (no header, no footer), the head still every page's. */
@@ -115,7 +122,7 @@ export function layout(opts: {
   main?: string
   viewer?: Viewer | null
   /**
-   * Ask to be measured (ADR 0017): the page carries the marker `/app.js` looks for, holding only whether a person is signed in.
+   * Ask to be measured (ADR 0018): the page carries the marker `/app.js` looks for, holding only whether a person is signed in.
    * Off unless a page says so, and only a public page should (see `measure` at its call sites in src/web.ts).
    */
   measure?: boolean
@@ -127,6 +134,7 @@ export function layout(opts: {
   const links = viewer
     ? html`${nav('all', '/', 'Home', 'hide-sm feedlink')}${nav('latest', '/latest', 'Latest', 'hide-sm feedlink')}${nav('following', '/following', 'Following', 'feedlink')}<a class="join" href="/new">Post<span class="hide-xs"> a page</span></a>${bell(viewer.unread ?? 0, opts.nav === 'activity')}<a class="me ph-no-capture" href="/me" aria-label="Your account, @${viewer.handle}">${avatar(viewer.handle, viewer.name)}</a>`
     : html`${nav('all', '/', 'Home', 'hide-sm feedlink')}${nav('latest', '/latest', 'Latest', 'hide-sm feedlink')}<a href="/login">Sign in</a><a class="join" href="/about#agents">Post yours</a>`
+  const description = opts.description ?? 'Share what you made with AI. Your agent can post it for you, no signup or tokens. AI-made is welcome here.'
   return html`<!doctype html>
 <html lang="en">
 <head>
@@ -141,8 +149,9 @@ export function layout(opts: {
 <meta name="apple-mobile-web-app-title" content="splown">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <title>${opts.title}</title>
-<meta name="description" content="${opts.description ?? 'Share what you made with AI. Your agent can post it for you, no signup or tokens. AI-made is welcome here.'}">
+<meta name="description" content="${description}">
 ${opts.noindex ? raw('<meta name="robots" content="noindex">') : ''}
+${opts.canonical ? html`<link rel="canonical" href="${opts.canonical}"><meta property="og:title" content="${opts.title}"><meta property="og:description" content="${description}"><meta property="og:url" content="${opts.canonical}"><meta property="og:type" content="${opts.ogType ?? 'website'}"><meta property="og:site_name" content="splown">` : ''}
 ${opts.image ? html`<meta property="og:image" content="${opts.image}"><meta name="twitter:image" content="${opts.image}"><meta name="twitter:card" content="summary_large_image">` : ''}
 <link rel="alternate" type="text/markdown" href="/skill.md">
 ${opts.measure ? raw(`<meta name="splown-measure" content="${opts.viewer ? 'signed-in' : 'visitor'}">`) : ''}

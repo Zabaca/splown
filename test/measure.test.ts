@@ -1,4 +1,4 @@
-// Measuring public pages with PostHog through Zabaca's proxy (docs/adr/0017-pages-are-measured-anonymously-with-posthog.md):
+// Measuring public pages with PostHog through Zabaca's proxy (docs/adr/0018-public-pages-are-measured-anonymously-with-posthog-through-zabacas-proxy.md):
 // the one origin the policy gained, which pages say "measure me", what the one script does and refuses to do, and that
 // the artifact host is untouched.
 import { describe, expect, test } from 'bun:test'

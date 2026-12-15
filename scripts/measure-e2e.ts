@@ -1,4 +1,4 @@
-// Measurement (docs/adr/0017-pages-are-measured-anonymously-with-posthog.md) in real Chromium, against a running local Worker
+// Measurement (docs/adr/0018-public-pages-are-measured-anonymously-with-posthog-through-zabacas-proxy.md) in real Chromium, against a running local Worker
 // (`bun run dev`, then `bun scripts/demo.ts`). It checks, under the real page policy, that PostHog's array.js runs with no
 // violation, what an event carries, and that private pages and any other origin send nothing.
 //

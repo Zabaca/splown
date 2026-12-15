@@ -39,7 +39,7 @@ export const web = new Hono<{ Bindings: Env; Variables: { deps: Deps } }>()
 type Viewer = Awaited<ReturnType<typeof signedIn>>
 
 /**
- * Whether a post page is measured (ADR 0017). Every post page is today. An unlisted post (its address is its secret, and
+ * Whether a post page is measured (ADR 0018). Every post page is today. An unlisted post (its address is its secret, and
  * the measurement records the address) must answer false here: this is the one place to say it.
  */
 const measurePost = (_post: PostRow) => true
@@ -55,6 +55,9 @@ function page(c: AppContext, content: Raw, status: 200 | 404 = 200, extra: Recor
     vary: 'Cookie',
   })
 }
+
+/** A page's address for a search engine: this app's origin and the path, never a query (so `?cursor=` and `?at=` paging point at the page itself). */
+const canonicalOf = (c: AppContext, path: string) => `${originsFor(c).app}${path}`
 
 const countLabel = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
@@ -208,7 +211,7 @@ web.get('/', async (c) => {
   const top = start.sent.length === 0 && start.skip === 0
   if (!viewer && !welcomed && c.req.query('at') === undefined) {
     const { rows } = await heroRows(c)
-    return page(c, layout({ title: 'splown: share what you made with AI', nav: 'all', viewer: null, measure: true, splash: splash(c, rows[0] ?? null), body: html`` }))
+    return page(c, layout({ title: 'splown: share what you made with AI', canonical: canonicalOf(c, '/'), nav: 'all', viewer: null, measure: true, splash: splash(c, rows[0] ?? null), body: html`` }))
   }
   const { rows, next } = await homeFeed(c.env.DB, { viewerId: viewer?.id, start, limit: WALL, now: c.get('deps').now() })
   await recordView(c, 'home', viewer?.id, rows, top)
@@ -217,6 +220,7 @@ web.get('/', async (c) => {
     c,
     layout({
       title: 'splown: share what you made with AI',
+      canonical: canonicalOf(c, '/'),
       nav: 'all',
       rail: 'home',
       viewer: asViewer(viewer),
@@ -241,6 +245,7 @@ web.get('/latest', async (c) => {
     c,
     layout({
       title: 'Latest pages on splown',
+      canonical: canonicalOf(c, '/latest'),
       nav: 'latest',
       rail: 'latest',
       viewer: asViewer(viewer),
@@ -264,6 +269,7 @@ web.get('/about', async (c) => {
     c,
     layout({
       title: 'About splown',
+      canonical: canonicalOf(c, '/about'),
       nav: 'about',
       measure: true,
       description: 'splown is where you upload the artifacts your agent made: games, toys, charts and songs, as pages that run right on the page.',
@@ -335,6 +341,9 @@ web.get('/:at{@[A-Za-z0-9_]+}', async (c) => {
     c,
     layout({
       title: `${person.name} (@${person.handle}) on splown`,
+      // The current handle, whichever one the visitor came by (an old one redirects above).
+      canonical: canonicalOf(c, `/@${person.handle}`),
+      ogType: 'profile',
       description: person.bio || `Pages by @${person.handle} on splown.`,
       viewer: asViewer(viewer),
       measure: true,
@@ -370,6 +379,14 @@ function likeControl(p: PostRow, viewer: Viewer) {
     : button(`/p/${p.id}/like`, `Like · ${label}`, { next: `/p/${p.id}`, cls: 'secondary sm' })
 }
 
+/**
+ * A page's title in the tab, in a search result and in a shared link: the author's title, then always " by @handle on splown". A stranger's
+ * title alone could pose as another site ("Sign in to Google"); with our suffix after it, splown and whose page it is are in every title
+ * and are not the author's to leave out. A page with no title falls back to the plain label. The full-screen view keeps the plain label
+ * whatever the title (`/p/:id/full`, which is not indexed).
+ */
+const pageTitle = (p: Pick<PostRow, 'title' | 'handle'>) => (p.title ? `${p.title} by @${p.handle} on splown` : `Page by @${p.handle} on splown`)
+
 web.get('/p/:id', async (c) => {
   const viewer = await signedIn(c)
   const post = await visiblePost(c, viewer?.id)
@@ -391,11 +408,12 @@ web.get('/p/:id', async (c) => {
   return page(
     c,
     layout({
-      // A stranger's title is not put in the tab title of an artifact (it could pose as another site there).
-      title: artifact ? `Page by @${post.handle} on splown` : `Reply by @${post.handle} on splown`,
-      description: post.body.slice(0, 160) || `A post by @${post.handle} on splown.`,
-      // The post page of a stranger's artifact is not something to index either.
-      noindex: artifact,
+      title: artifact ? pageTitle(post) : `Reply by @${post.handle} on splown`,
+      description: post.body.replace(/\s+/g, ' ').trim().slice(0, 160) || `A post by @${post.handle} on splown.`,
+      // What a search engine may index is `post.indexable` (src/posts.ts, ADR 0017): a visible page, not a reply. Everything else, a reply's own page included, says noindex and has no canonical.
+      noindex: post.indexable !== 1,
+      canonical: post.indexable === 1 ? canonicalOf(c, `/p/${post.id}`) : undefined,
+      ogType: 'article',
       // A shared link shows the cover image when the post has one.
       image: artifact ? (thumbUrl(originsFor(c).artifact, post) ?? undefined) : undefined,
       viewer: asViewer(viewer),
