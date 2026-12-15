@@ -19,3 +19,4 @@ Chosen over: a push to the operator's devices (a device can be signed out or hav
 - A hidden post's row, page and cover stay in the database, the bucket and the backups (ADR 0015) until its author deletes it.
 - If the operator's inbox is lost to someone else, so is this page. The variable is removed by an apply.
 - The migration (`0014_moderation.sql`) is additive: one nullable column, one table, two indexes. A report stored before it is open.
+- Hide and restore leave `posts.visibility` alone (ADR 0018): a restored unlisted page is still unlisted. The queue names an unlisted page by its unlisted address, never its number, and the hide field takes either.

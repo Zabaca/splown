@@ -34,3 +34,5 @@ A person posted a promo page whose "Play free" box could only be a plain div: un
 - If the `workers.dev` address is ever blocklisted, the app is unaffected and artifacts stop showing until `ARTIFACT_ORIGIN` points at another host (a second small Worker, or a bought domain).
 - A dedicated artifact domain, so the address does not say `feed` or `workers.dev`, is open (`docs/follow-ups.md`). It must stay a different registrable domain from splown.com; `ARTIFACT_ORIGIN` plus a second `custom_domain` route are the whole change, since `frame-src` follows `ARTIFACT_ORIGIN`.
 - `preview_urls` stays off: a third hostname would be a door nothing decides about. `global_fetch_strictly_public` keeps the Worker from fetching anything private if a later change adds a fetch.
+
+**2026-12-15 (ADR 0018):** `/a/` and `/t/` take an unlisted address as well as a number. A number finds only a public page, and the key of an unlisted one opens it on this door as on the app's, with the same policy, headers and top-level redirect. The number of an unlisted page answers on this door exactly as a number nobody holds.

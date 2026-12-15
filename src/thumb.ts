@@ -10,6 +10,7 @@
  * The stored type is the sniffed one, never a declared one; the artifact host serves it with that type and `nosniff`
  * (src/artifact.ts).
  */
+import { postAddress, type Visibility } from './address'
 import { ApiError, invalid } from './errors'
 
 /** The most a cover image may be, in bytes (THUMB_MAX_BYTES), and the most pixels on a side (THUMB_MAX_SIDE). */
@@ -141,6 +142,9 @@ export function parseThumbnail(value: unknown, field = 'thumbnail'): ThumbImage 
   return checkImage(bytes, field)
 }
 
-/** Where a post's cover is served: the artifact host, under a path that names the object, so it never changes and can be cached for good. */
-export const thumbUrl = (artifactOrigin: string, post: { id: number; thumb_key: string | null }): string | null =>
-  post.thumb_key ? `${artifactOrigin}/t/${post.id}/${post.thumb_key.slice('thumbs/'.length)}` : null
+/**
+ * Where a post's cover is served: the artifact host, under a path that names the post's address (its number, or its unlisted address
+ * when it is unlisted: src/address.ts) and the object, so it never changes and can be cached for good.
+ */
+export const thumbUrl = (artifactOrigin: string, post: { id: number; visibility: Visibility; unlisted_key: string | null; thumb_key: string | null }): string | null =>
+  post.thumb_key ? `${artifactOrigin}/t/${postAddress(post)}/${post.thumb_key.slice('thumbs/'.length)}` : null

@@ -17,7 +17,8 @@
  */
 import { b64url, bytesOf } from './base64url'
 import type { Db } from './db'
-import { listPosts, type PostRow } from './posts'
+import { postAddress } from './address'
+import { LISTED, listPosts, type PostRow } from './posts'
 import { isShowingMark, rankHome, WINDOW, type Candidate, type Reader } from './ranking'
 import type { AppContext } from './request'
 import { originsFor } from './request'
@@ -38,16 +39,17 @@ type WindowRow = { id: number; author_id: number; standing: number; shown: numbe
 
 export const STANDING = `COALESCE(p.standing, p.created_at / 3600000.0)`
 /**
- * The window's two sources. The first is one walk of the index posts_by_standing: its ORDER BY is that index's
+ * The window's two sources. The first is one walk of the index posts_by_standing_public (public pages only, ADR 0018; the older
+ * posts_by_standing stays for the Worker that was deployed before it): its ORDER BY is that index's
  * expression and its WHERE repeats the index's, and the index is named because SQLite otherwise takes posts_by_parent
  * (reply_to IS NULL) and sorts every page there is. The second starts from the people the reader follows and takes
  * each one's newest pages by posts_by_account, so it reads a few rows per followed person however many pages exist.
  */
-export const TOP = { from: 'posts p INDEXED BY posts_by_standing', tail: `ORDER BY ${STANDING} DESC LIMIT ?2` }
+export const TOP = { from: 'posts p INDEXED BY posts_by_standing_public', tail: `ORDER BY ${STANDING} DESC LIMIT ?2` }
 export const FOLLOWED = {
   from: `(SELECT y.id FROM (SELECT followee_id FROM follows WHERE follower_id = ?1 LIMIT ${FOLLOWED_PEOPLE}) f
       JOIN posts y ON y.id IN (SELECT z.id FROM posts z INDEXED BY posts_by_account
-        WHERE z.account_id = f.followee_id AND z.reply_to IS NULL AND z.kind = 'artifact' AND z.status = 'visible' ORDER BY z.id DESC LIMIT ${FOLLOWED_NEWEST_EACH})) n
+        WHERE z.account_id = f.followee_id AND z.reply_to IS NULL AND z.kind = 'artifact' AND z.status = 'visible' AND z.visibility = 'public' ORDER BY z.id DESC LIMIT ${FOLLOWED_NEWEST_EACH})) n
     CROSS JOIN posts p ON p.id = n.id`,
   tail: 'LIMIT ?2',
 }
@@ -59,7 +61,7 @@ export const windowSql = (source: { from: string; tail: string }) => `
   JOIN accounts a ON a.id = p.account_id
   LEFT JOIN post_totals t ON t.post_id = p.id
   LEFT JOIN reading r ON r.account_id = ?1 AND r.post_id = p.id
-  WHERE p.reply_to IS NULL AND p.kind = 'artifact' AND p.status = 'visible' AND a.status = 'active'
+  WHERE p.reply_to IS NULL AND p.kind = 'artifact' AND p.status = 'visible' AND p.visibility = 'public' AND a.status = 'active'
   ${source.tail}`
 
 /** The pages Home is ranked from, and what is known about the reader. One round trip to D1. */
@@ -178,7 +180,7 @@ export async function homeFeed(db: Db, opts: { viewerId?: number; start: HomeSta
   const rest = rankHome(window, reader).filter((id) => !sent.has(id))
   const ids = rest.slice(opts.start.skip, opts.start.skip + Math.min(opts.limit, WINDOW - before))
   if (!ids.length) return { rows: [], next: null }
-  const { rows } = await listPosts(db, { where: `p.id IN (SELECT value FROM json_each(?2))`, args: [JSON.stringify(ids)], limit: ids.length, viewerId: opts.viewerId })
+  const { rows } = await listPosts(db, { where: `${LISTED} AND p.id IN (SELECT value FROM json_each(?2))`, args: [JSON.stringify(ids)], limit: ids.length, viewerId: opts.viewerId })
   const place = new Map(ids.map((id, i) => [id, i]))
   rows.sort((a, b) => place.get(a.id)! - place.get(b.id)!)
   const end = opts.start.skip + ids.length
@@ -246,7 +248,7 @@ export function recordView(c: AppContext, feed: Feed, viewerId: number | undefin
 }
 
 /** Which feed a post was opened from, told by the address the browser came from (our own pages send it). */
-function cameFrom(c: AppContext, postId: number): Feed | 'other' | 'self' {
+function cameFrom(c: AppContext, address: string): Feed | 'other' | 'self' {
   const referer = c.req.header('referer')
   if (!referer) return 'other'
   let url: URL
@@ -260,7 +262,7 @@ function cameFrom(c: AppContext, postId: number): Feed | 'other' | 'self' {
   if (url.pathname === '/latest') return 'latest'
   if (url.pathname === '/following') return 'following'
   // Back on the post after liking or replying on it: the same open, not a new one.
-  return url.pathname === `/p/${postId}` ? 'self' : 'other'
+  return url.pathname === `/p/${address}` ? 'self' : 'other'
 }
 
 /**
@@ -270,7 +272,7 @@ function cameFrom(c: AppContext, postId: number): Feed | 'other' | 'self' {
  */
 export function recordOpen(c: AppContext, post: PostRow, viewerId: number | undefined): Promise<void> {
   if (post.kind !== 'artifact' || post.reply_to !== null || post.author_id === viewerId || notAReader(c)) return Promise.resolve()
-  const from = cameFrom(c, post.id)
+  const from = cameFrom(c, postAddress(post))
   if (from === 'self') return Promise.resolve()
   const db = c.env.DB
   const now = c.get('deps').now()

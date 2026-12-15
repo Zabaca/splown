@@ -10,10 +10,18 @@ Failure modes that come from how splown is built: what a change can break even w
 - A frame of an artifact is written by `stage()` (full) or `thumbnail()` (card) in `src/web.ts`, never by hand elsewhere, or it loses the notice and report link or the sandbox.
 
 **What search engines may find** (`INDEXABLE` in `src/posts.ts`, `src/sitemap.ts`; ADR 0017)
-- Whether a post is indexable is written once, as `INDEXABLE`, and read from the post row's `indexable` column and by the sitemap's `WHERE`. A second copy of the rule (a page that decides for itself, a sitemap query with its own conditions) lets a page be listed that its own page marks `noindex`, or the reverse. A new kind of post (unlisted) changes it there.
+- Whether a post is indexable is written once, as `INDEXABLE`, and read from the post row's `indexable` column and by the sitemap's `WHERE`. A second copy of the rule (a page that decides for itself, a sitemap query with its own conditions) lets a page be listed that its own page marks `noindex`, or the reverse. Unlisted pages (ADR 0018) are kept out by `LISTED` inside it; a list that reads posts without `LISTED` shows them.
 - A page that may be indexed gets its address through `canonical` in `layout()` and never carries `noindex`; a page with `noindex` carries no canonical link. A canonical address is `APP_ORIGIN` and a path, never the request's query or host.
 - A post page's title is `pageTitle` in `src/web.ts`: the author's, then " by @handle on splown". Dropping the suffix lets "Sign in to Google" be a tab and a search result under our name. The full-screen view keeps the plain label.
 - The artifact host stays `Disallow: /` (but covers) and `X-Robots-Tag: noindex`; the sitemap is the app origin's and must never list an `/a/` address.
+
+**Unlisted pages and the addresses of posts** (`src/address.ts`; ADR 0018)
+- A post's address in any path, link, notice, push or mail is written by `postAddress` (the key when unlisted, else the number) and read by `parseRef`, `refClause` or `postOf`; `test/unlisted.test.ts` fails the build on a hand-written `/p/${x.id}`, `/a/` or `/t/`. A hand-written number leaks the secret in a mail, a push or an Activity link, and the tests of public pages never show it.
+- A number finds only a public post, and must answer exactly as a number that never existed (same status, body, headers, same point in the flow, same rate-limit cost). A new route that looks a post up by number and answers differently for an unlisted one tells a stranger the number is taken.
+- Every list of posts (Home's window and its final read, Latest, Following, a profile, the hero and its fallback, the check-in) carries `LISTED` or `p.visibility = 'public'`; every fan-out (mail, push to followers) too. A new list without it shows unlisted pages. `personCounts.posts` counts public only; `/me/posts` is the one read of a person's own unlisted pages.
+- Visibility is not status: hide and restore only touch `status`. A reply takes its page's visibility in its own insert and a visibility change moves the whole thread, or a reply is shown to people who cannot open its page.
+- Unlisted post pages send `Referrer-Policy: same-origin` and `noindex`, are not counted as an open, and unfurl without `og:url` or a canonical link. Dropping any of these puts the address in a referrer, a search result or a crawler's memory.
+- The migration keeps the old index `posts_by_standing` on purpose (the Worker deployed before names it `INDEXED BY`); drop it only in a later migration, after no deployed Worker names it. Rolling back past 0015 shows unlisted pages as public.
 
 **The frame shim** (`src/artifact-shim.ts`, `withFrameShim`)
 - It must land right after the doctype, ahead of the author's first script, or a carousel's `scrollIntoView` runs before it and scrolls the feed again. It replaces only `scrollIntoView` and `focus`, and listens for `click` to give an outside link `target="_blank"`; anything more is a change to strangers' pages.
@@ -70,7 +78,7 @@ Failure modes that come from how splown is built: what a change can break even w
 
 **Home, standing and the reading record** (`src/ranking.ts`, `src/standing.ts`, `src/home.ts`; ADR 0012)
 - `posts.standing` is derived. A new write path that changes one of its inputs (a like, a visible reply, a cover, whose page it is, a page's showings reaching a mark) and does not call `refreshStanding` leaves Home wrong until the next act on that page. It is always a recount, never `standing = standing + x`.
-- The window query names its index (`INDEXED BY posts_by_standing`) and repeats that index's expression and WHERE word for word. Without the name SQLite picks `posts_by_parent` and sorts every page; with a changed expression or WHERE the query fails outright. `test/home.test.ts` reads the plan.
+- The window query names its index (`INDEXED BY posts_by_standing_public`) and repeats that index's expression and WHERE (including `visibility = 'public'`) word for word. Without the name SQLite picks `posts_by_parent` and sorts every page; with a changed expression or WHERE the query fails outright. `test/home.test.ts` reads the plan.
 - Showings and opens are written by the server after the reply (`later`), never reported by a page: no beacon, no timer, no script (CLAUDE.md, "Push, not poll"). The write goes after the reply or every Home view waits on about 25 row writes.
 - A reason for a card's place is never shown or returned (James, 2026-12-06): no line under a card, no `why` in the API or MCP.
 - An API or MCP read records nothing. Counting agents' reads would bury what people open and sink pages for a person who never saw them.

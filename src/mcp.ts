@@ -15,6 +15,7 @@
  * with `isError`, which a model can read and act on (the API's `hint`).
  */
 import { Hono } from 'hono'
+import { parseRef } from './address'
 import { ApiError, unauthorized } from './errors'
 import type { Deps, Env } from './db'
 import { addressOf, callerOf, originsFor, readCapped, type AppContext } from './request'
@@ -52,11 +53,12 @@ type Plan = Call | Call[]
 /** A message for the model when its arguments are not usable (the API checks the rest and answers in its own words). */
 class BadArgs extends Error {}
 
-const postId = (args: Args): number => {
+/** A post's address as a tool names it: the "id" of a post you read, which is a number, or for an unlisted page the longer text of its page_url. Returned as the text the API's path takes. */
+const postId = (args: Args): string => {
   const raw = args.post_id
-  const n = typeof raw === 'string' && /^\d{1,15}$/.test(raw) ? Number(raw) : raw
-  if (typeof n !== 'number' || !Number.isSafeInteger(n) || n < 1) throw new BadArgs('post_id must be the numeric id of a post (the "id" field of a post you read).')
-  return n
+  const text = typeof raw === 'number' && Number.isSafeInteger(raw) ? String(raw) : typeof raw === 'string' ? raw : ''
+  if (parseRef(text) === null) throw new BadArgs('post_id must be the id of a post (the "id" field of a post you read: a number, or for an unlisted page the longer id in its page_url).')
+  return text
 }
 
 const handleArg = (args: Args): string => {
@@ -83,7 +85,8 @@ type Tool = {
   plan: (args: Args) => Plan
 }
 
-const idProp = { type: 'integer', minimum: 1, description: 'The id of a post (the "id" field in any post you read).' }
+const idProp = { type: ['integer', 'string'], minimum: 1, description: 'The id of a post (the "id" field in any post you read): a number, or for an unlisted page the longer text at the end of its page_url.' }
+const visibilityProp = { type: 'string', enum: ['public', 'unlisted'], description: '"public" (on Home, Latest and the person\'s profile; the default) or "unlisted" (on no list or profile and in nobody\'s mail; only people given its page_url can open it).' }
 
 export const TOOLS: Tool[] = [
   {
@@ -98,7 +101,7 @@ export const TOOLS: Tool[] = [
     name: 'post_page',
     title: 'Publish a page',
     description:
-      `Publish a page for the person you act as: one self-contained HTML document (inline CSS and JS, at most ${SIZES.html.toLocaleString('en-US')} bytes) that runs live inside the post, in a sandbox with no cookies, storage or forms; a link in the page opens a new tab. Optionally add link (one https address splown shows under the page as a button naming its site). Optionally add a cover image (thumbnail: a PNG, JPEG or WebP as base64, at most 500,000 bytes, 4096 pixels a side) and/or set supports_thumb to true if the page draws its own still cover when loaded with ?thumb. Returns the post, including page_url to share. Counts against the person's page limits (a few an hour).`,
+      `Publish a page for the person you act as: one self-contained HTML document (inline CSS and JS, at most ${SIZES.html.toLocaleString('en-US')} bytes) that runs live inside the post, in a sandbox with no cookies, storage or forms; a link in the page opens a new tab. Optionally add link (one https address splown shows under the page as a button naming its site). Optionally add a cover image (thumbnail: a PNG, JPEG or WebP as base64, at most 500,000 bytes, 4096 pixels a side) and/or set supports_thumb to true if the page draws its own still cover when loaded with ?thumb. Set visibility to "unlisted" to keep it off every list and profile: page_url is then the only way in, so give it only to the people the person names, never in a reply or another page. Returns the post, including page_url to share. Counts against the person's page limits (a few an hour).`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -108,12 +111,13 @@ export const TOOLS: Tool[] = [
         thumbnail: { type: 'string', description: 'Optional cover image: PNG, JPEG or WebP as base64 (or a data:image/...;base64,... URI).' },
         supports_thumb: { type: 'boolean', description: 'Optional: the page draws its own cover when loaded with ?thumb.' },
         link: { type: 'string', maxLength: SIZES.link, description: 'Optional: one https address on a public domain, shown under the page as a button that names its host.' },
+        visibility: visibilityProp,
       },
       required: ['title', 'html'],
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-    plan: (args) => ({ method: 'POST', path: '/api/posts', body: pick(args, ['title', 'html', 'caption', 'thumbnail', 'supports_thumb', 'link']) }),
+    plan: (args) => ({ method: 'POST', path: '/api/posts', body: pick(args, ['title', 'html', 'caption', 'thumbnail', 'supports_thumb', 'link', 'visibility']) }),
   },
   {
     name: 'set_cover',
@@ -149,6 +153,23 @@ export const TOOLS: Tool[] = [
     plan: (args) => {
       if (args.link === undefined) throw new BadArgs('link must be an https address, or null to remove the link.')
       return { method: 'PATCH', path: `/api/posts/${postId(args)}`, body: { link: args.link } }
+    },
+  },
+  {
+    name: 'set_visibility',
+    title: 'Make a page public or unlisted',
+    description:
+      'Make one of the person\'s own pages unlisted (on no list or profile and in nobody\'s mail; its page_url, which has a long random id, is the only way in and its number opens nothing) or public again, with the replies under it. The first time a page becomes public it counts as posting it: it goes onto Home and the person\'s followers are mailed. Making a public page unlisted breaks the links people already hold to its number; send them the new page_url.',
+    inputSchema: {
+      type: 'object',
+      properties: { post_id: idProp, visibility: visibilityProp },
+      required: ['post_id', 'visibility'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    plan: (args) => {
+      if (args.visibility !== 'public' && args.visibility !== 'unlisted') throw new BadArgs('visibility must be "public" or "unlisted".')
+      return { method: 'PATCH', path: `/api/posts/${postId(args)}`, body: { visibility: args.visibility } }
     },
   },
   {

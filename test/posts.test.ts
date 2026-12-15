@@ -11,7 +11,7 @@ describe('posting', () => {
     expect(art.json.post.artifact.raw_url).toBe(`https://feed-artifacts.example/a/${art.json.post.id}`)
     expect(art.json.post.page_url).toBe(`https://splown.test/p/${art.json.post.id}`)
     // Just the content: nothing about how it was made is asked for, stored or returned.
-    expect(Object.keys(art.json.post).sort()).toEqual(['artifact', 'author', 'caption', 'created_at', 'id', 'liked_by_me', 'likes', 'page_url', 'replies', 'title', 'type'])
+    expect(Object.keys(art.json.post).sort()).toEqual(['artifact', 'author', 'caption', 'created_at', 'id', 'liked_by_me', 'likes', 'page_url', 'replies', 'title', 'type', 'visibility'])
     const columns = (w.sql.query(`SELECT name FROM pragma_table_info('posts')`).all() as { name: string }[]).map((c) => c.name)
     expect(columns.filter((c) => /prompt|model/i.test(c))).toEqual([])
     // The HTML is stored exactly as sent, in R2 (test/storage.test.ts); the row keeps its size.

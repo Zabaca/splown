@@ -8,6 +8,7 @@
  * reply is as fast as it was. The unique indexes make a repeat a no-op: unliking and liking again, or following again,
  * records nothing new and pushes nothing.
  */
+import { addressValue, noticePostAddress, postAddress, type Visibility } from './address'
 import type { Db } from './db'
 import type { Origins } from './origins'
 import { announcePush } from './push'
@@ -103,7 +104,13 @@ export type NoticeRow = {
   post_body: string | null
   post_is_reply: number | null
   reply_body: string | null
+  /** How the post and the reply are addressed (src/address.ts): an unlisted page is linked by its unlisted address, never its number. */
+  post_visibility: Visibility | null
+  post_key: string | null
+  reply_visibility: Visibility | null
+  reply_key: string | null
 }
+
 
 /**
  * A person's notifications, newest first, cursor = the last id returned. A notice whose post was deleted or hidden, or
@@ -121,7 +128,8 @@ export async function listNotices(db: Db, personId: number, opts: { cursor?: num
   const { results } = await db
     .prepare(
       `SELECT n.id, n.kind, n.post_id, n.reply_id, n.created_at, n.read_at, a.handle AS actor_handle, a.name AS actor_name,
-              p.title AS post_title, p.body AS post_body, p.reply_to IS NOT NULL AS post_is_reply, r.body AS reply_body
+              p.title AS post_title, p.body AS post_body, p.reply_to IS NOT NULL AS post_is_reply, r.body AS reply_body,
+              p.visibility AS post_visibility, p.unlisted_key AS post_key, r.visibility AS reply_visibility, r.unlisted_key AS reply_key
        FROM notifications n
        JOIN accounts a ON a.id = n.actor_id AND a.status = 'active'
        LEFT JOIN posts p ON p.id = n.post_id
@@ -154,6 +162,7 @@ export async function markRead(db: Db, personId: number, now: number, upTo?: num
 /** One notification as the API shows it. The post named is the recipient's own. */
 export function presentNotice(row: NoticeRow, origins: Origins) {
   const label = labelOf(row)
+  const address = noticePostAddress(row)
   const notice: Record<string, unknown> = {
     id: row.id,
     type: row.kind,
@@ -162,9 +171,9 @@ export function presentNotice(row: NoticeRow, origins: Origins) {
     actor: { handle: row.actor_handle, name: row.actor_name, profile_url: `${origins.app}/@${row.actor_handle}` },
     summary: `@${row.actor_handle} ${verb(row)}${row.kind === 'follow' || !label ? '' : ` "${label}"`}`,
   }
-  if (row.post_id !== null) notice.post = { id: row.post_id, ...(row.post_title ? { title: row.post_title } : {}), page_url: `${origins.app}/p/${row.post_id}` }
-  if (row.reply_id !== null) notice.reply = { id: row.reply_id, text: row.reply_body ?? '', page_url: `${origins.app}/p/${row.post_id}` }
+  if (address !== null) notice.post = { id: addressValue(address), ...(row.post_title ? { title: row.post_title } : {}), page_url: `${origins.app}/p/${address}` }
+  if (row.reply_id !== null) notice.reply = { id: addressValue(postAddress({ id: row.reply_id, visibility: row.reply_visibility ?? 'public', unlisted_key: row.reply_key })), text: row.reply_body ?? '', page_url: `${origins.app}/p/${address}` }
   if (row.kind === 'follow') notice.url = `${origins.app}/@${row.actor_handle}`
-  else notice.url = `${origins.app}/p/${row.post_id}`
+  else notice.url = `${origins.app}/p/${address}`
   return notice
 }
