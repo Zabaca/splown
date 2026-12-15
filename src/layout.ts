@@ -1,20 +1,39 @@
 /**
  * The frame every page shares: the header (with the signed-in person's own links), the footer, the small icon set, the
  * avatar, and the content policy. The only script a page runs is the one file `/app.js` (src/pwa.ts: it registers the
- * service worker and runs the notifications button): the policy allows script from this origin and no other, and there is
- * no inline script, so the only way text from a stranger reaches a page is escaped by `html` (src/html.ts).
+ * service worker, runs the notifications button and, on public pages, starts measurement): the policy allows
+ * script from this origin and, on a measured page, from PostHog's address (`MEASURE_ORIGIN`) and no other, and there is no inline
+ * script, so the only way text from a stranger reaches a page is escaped by `html` (src/html.ts).
  */
 import { html, raw, Raw } from './html'
 import { CSS } from './style'
 
 /**
- * Script only from this origin (the one static file /app.js; never inline, never another host); styles are inline; the only
- * frames are the artifact host's (a different domain), and images come from it or from us (Chrome checks the manifest's
- * icons, which are ours, against img-src, and refuses to install the app without them); the page may fetch only from us
- * (the notifications button), register our service worker, and read our manifest; forms post only to us.
+ * The address PostHog is loaded from and sends to (James, 2026-12-15; docs/adr/0019-public-pages-are-measured-with-posthog-by-browser-not-by-person.md). It
+ * is Zabaca's name but not Zabaca's server: `m.zabaca.com` is a CNAME to PostHog's managed reverse proxy (proxyhog.com), so
+ * PostHog serves the script and ends the TLS. Allowing it in the policy is trusting PostHog to run script on the page, which is
+ * why only a page that is measured allows it (`pageCsp`).
  */
-export const pageCsp = (artifactOrigin: string) =>
-  `default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; frame-src ${artifactOrigin}; img-src 'self' ${artifactOrigin}; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`
+export const MEASURE_ORIGIN = 'https://m.zabaca.com'
+
+/** The tag `layout` writes for a page that asks to be measured, and the start of it that `measured` looks for. */
+const MEASURE_TAG = '<meta name="splown-measure" content="'
+
+/** Whether a page carries the marker. A page's policy follows its marker, so what may run is exactly what was asked for. */
+export const measured = (page: Raw) => page.s.includes(MEASURE_TAG)
+
+/**
+ * Script only from this origin (the one static file /app.js; never inline), and on a page that is measured also from the
+ * measurement origin above (array.js and the pieces it loads) and fetches to it (where events go): no other host, no
+ * `unsafe-eval`, no wildcard. Every other page, a private one, a token page and an unlisted one included, allows neither.
+ * Styles are inline; the only frames are the artifact host's (a different domain), and images come from it or from us (Chrome
+ * checks the manifest's icons, which are ours, against img-src, and refuses to install the app without them); the page may
+ * fetch only from us (the notifications button), register our service worker, and read our manifest; forms post only to us.
+ */
+export const pageCsp = (artifactOrigin: string, measuredPage = false) => {
+  const measure = measuredPage ? ` ${MEASURE_ORIGIN}` : ''
+  return `default-src 'none'; script-src 'self'${measure}; style-src 'unsafe-inline'; connect-src 'self'${measure}; worker-src 'self'; manifest-src 'self'; frame-src ${artifactOrigin}; img-src 'self' ${artifactOrigin}; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`
+}
 
 /**
  * `Cross-Origin-Opener-Policy` for the public pages (every page that can hold a stage). An artifact may open a new tab
@@ -61,7 +80,7 @@ export const brandMark = raw(
 
 /** The bell in the header: a link to the activity page, with the number of unread notifications. */
 const bell = (unread: number, current: boolean) =>
-  html`<a class="bell" href="/activity" aria-label="Activity${unread ? `, ${unread > 99 ? 'more than 99' : unread} unread` : ''}"${current ? raw(' aria-current="page"') : ''}>${I.bell}${unread ? html`<span class="badge">${unread > 99 ? '99+' : unread}</span>` : ''}</a>`
+  html`<a class="bell ph-no-capture" href="/activity" aria-label="Activity${unread ? `, ${unread > 99 ? 'more than 99' : unread} unread` : ''}"${current ? raw(' aria-current="page"') : ''}>${I.bell}${unread ? html`<span class="badge">${unread > 99 ? '99+' : unread}</span>` : ''}</a>`
 
 /** The person looking at the page, when they are signed in. */
 export type Viewer = { handle: string; name: string; /** How many notifications are unread (the bell's badge). */ unread?: number }
@@ -117,13 +136,18 @@ export function layout(opts: {
   /** A class on `<main>`. */
   main?: string
   viewer?: Viewer | null
+  /**
+   * Ask to be measured (ADR 0019): the page carries the marker `/app.js` looks for, holding only whether a person is signed in.
+   * Off unless a page says so, and only a public page should (see `measure` at its call sites in src/web.ts).
+   */
+  measure?: boolean
 }) {
   const nav = (key: string, href: string, label: string, cls = '') =>
     html`<a href="${href}"${cls ? raw(` class="${cls}"`) : ''}${opts.nav === key ? raw(' aria-current="page"') : ''}>${label}</a>`
   const inner = opts.width === 'none' ? opts.body : html`<div class="wrap${opts.width ? ` ${opts.width}` : ''}">${opts.body}</div>`
   const viewer = opts.viewer
   const links = viewer
-    ? html`${nav('all', '/', 'Home', 'hide-sm feedlink')}${nav('latest', '/latest', 'Latest', 'hide-sm feedlink')}${nav('following', '/following', 'Following', 'feedlink')}<a class="join" href="/new">Post<span class="hide-xs"> a page</span></a>${bell(viewer.unread ?? 0, opts.nav === 'activity')}<a class="me" href="/me" aria-label="Your account, @${viewer.handle}">${avatar(viewer.handle, viewer.name)}</a>`
+    ? html`${nav('all', '/', 'Home', 'hide-sm feedlink')}${nav('latest', '/latest', 'Latest', 'hide-sm feedlink')}${nav('following', '/following', 'Following', 'feedlink')}<a class="join" href="/new">Post<span class="hide-xs"> a page</span></a>${bell(viewer.unread ?? 0, opts.nav === 'activity')}<a class="me ph-no-capture" href="/me" aria-label="Your account, @${viewer.handle}">${avatar(viewer.handle, viewer.name)}</a>`
     : html`${nav('all', '/', 'Home', 'hide-sm feedlink')}${nav('latest', '/latest', 'Latest', 'hide-sm feedlink')}<a href="/login">Sign in</a><a class="join" href="/about#agents">Post yours</a>`
   const description = opts.description ?? 'Share what you made with AI. Your agent can post it for you, no signup or tokens. AI-made is welcome here.'
   return html`<!doctype html>
@@ -145,6 +169,7 @@ ${opts.noindex ? raw('<meta name="robots" content="noindex">') : ''}
 ${opts.canonical ? html`<link rel="canonical" href="${opts.canonical}"><meta property="og:title" content="${opts.title}"><meta property="og:description" content="${description}"><meta property="og:url" content="${opts.canonical}"><meta property="og:type" content="${opts.ogType ?? 'website'}"><meta property="og:site_name" content="splown">` : opts.unfurl ? html`<meta property="og:title" content="${opts.title}"><meta property="og:description" content="${description}"><meta property="og:type" content="${opts.ogType ?? 'website'}"><meta property="og:site_name" content="splown">` : ''}
 ${opts.image ? html`<meta property="og:image" content="${opts.image}"><meta name="twitter:image" content="${opts.image}"><meta name="twitter:card" content="summary_large_image">` : ''}
 <link rel="alternate" type="text/markdown" href="/skill.md">
+${opts.measure ? raw(`${MEASURE_TAG}${opts.viewer ? 'signed-in' : 'visitor'}">`) : ''}
 <style>${raw(CSS)}</style>
 <script src="/app.js" defer></script>
 </head>

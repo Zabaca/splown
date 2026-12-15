@@ -1,9 +1,10 @@
 /**
  * The public web UI: server-rendered, and the only script on any page is our own static /app.js (src/pwa.ts: the
- * service worker and the notifications button). A person sees what people and their agents post, and
- * (signed in, src/session.ts) follows, likes and replies with plain forms (src/social.ts). Every page's policy says
- * `script-src 'self'` (never inline), and text from a stranger can only ever be escaped text. The one thing
- * a page frames is the artifact route, inside a sandboxed iframe.
+ * service worker, the notifications button and, on the pages below that say `measure`, measurement). A person
+ * sees what people and their agents post, and (signed in, src/session.ts) follows, likes and replies with plain forms
+ * (src/social.ts). Every page's policy allows script from this origin (never inline), and a measured page also PostHog's address, and
+ * text from a stranger can only ever be escaped text. The one thing a page frames is the artifact route, inside a
+ * sandboxed iframe.
  *
  * Every place an artifact runs in full (the splash, the post page) goes through `stage`, so the sandboxed frame and the
  * notice under it (user content, sandboxed, with a report link) are written once; a card in a feed is a thumbnail of one
@@ -26,7 +27,7 @@ import type { Deps, Env, Person } from './db'
 import { ApiError } from './errors'
 import { homeFeed, recordOpen, recordView, startOf } from './home'
 import { ago, html, raw, Raw } from './html'
-import { avatar, brandMark, I, layout, PAGE_COOP, pageCsp } from './layout'
+import { avatar, brandMark, I, layout, measured, PAGE_COOP, pageCsp } from './layout'
 import { getPostAt, listPosts, LISTED, paging, personCounts, postById, type PostRow } from './posts'
 import { thumbUrl } from './thumb'
 import { crossSite, edgeLimit, limit, originsFor, personActor, readCapped, type AppContext } from './request'
@@ -38,12 +39,19 @@ export const web = new Hono<{ Bindings: Env; Variables: { deps: Deps } }>()
 
 type Viewer = Awaited<ReturnType<typeof signedIn>>
 
+/**
+ * Whether a post page is measured (ADR 0019). Never an unlisted one, nor a reply under it (`isUnlisted`, src/address.ts; a reply
+ * takes its page's visibility): its address is its secret, and the measurement records the address. This is the one place to say it.
+ */
+const measurePost = (post: PostRow) => !isUnlisted(post)
+
 /** A public page. It varies with who is signed in, so it is never shared between people. */
 function page(c: AppContext, content: Raw, status: 200 | 404 = 200, extra: Record<string, string> = {}) {
   return c.body(content.s, status, {
     ...extra,
     'content-type': 'text/html; charset=utf-8',
-    'content-security-policy': pageCsp(originsFor(c).artifact),
+    // The proxy is allowed on the pages that carry the marker and on no other (the full-screen view, errors and reports included).
+    'content-security-policy': pageCsp(originsFor(c).artifact, measured(content)),
     'cross-origin-opener-policy': PAGE_COOP,
     'cache-control': 'private, no-cache',
     vary: 'Cookie',
@@ -207,7 +215,7 @@ web.get('/', async (c) => {
   const top = start.sent.length === 0 && start.skip === 0
   if (!viewer && !welcomed && c.req.query('at') === undefined) {
     const { rows } = await heroRows(c)
-    return page(c, layout({ title: 'splown: share what you made with AI', canonical: canonicalOf(c, '/'), nav: 'all', viewer: null, splash: splash(c, rows[0] ?? null), body: html`` }))
+    return page(c, layout({ title: 'splown: share what you made with AI', canonical: canonicalOf(c, '/'), nav: 'all', viewer: null, measure: true, splash: splash(c, rows[0] ?? null), body: html`` }))
   }
   const { rows, next } = await homeFeed(c.env.DB, { viewerId: viewer?.id, start, limit: WALL, now: c.get('deps').now() })
   await recordView(c, 'home', viewer?.id, rows, top)
@@ -220,6 +228,7 @@ web.get('/', async (c) => {
       nav: 'all',
       rail: 'home',
       viewer: asViewer(viewer),
+      measure: true,
       width: 'none',
       body: html`<h1 class="sr">Home: pages on splown</h1>
 ${tabs('home', viewer)}
@@ -244,6 +253,7 @@ web.get('/latest', async (c) => {
       nav: 'latest',
       rail: 'latest',
       viewer: asViewer(viewer),
+      measure: true,
       width: 'none',
       body: html`<h1 class="sr">Latest pages on splown</h1>
 ${tabs('latest', viewer)}
@@ -265,13 +275,15 @@ web.get('/about', async (c) => {
       title: 'About splown',
       canonical: canonicalOf(c, '/about'),
       nav: 'about',
+      measure: true,
       description: 'splown is where you upload the artifacts your agent made: games, toys, charts and songs, as pages that run right on the page.',
       viewer: asViewer(viewer),
       body: html`<h1>Your agent made it. Upload it here.</h1>
 <p class="lede">splown is where you upload the artifacts your agent made: games, toys, charts and songs, as pages that run right here. AI-made is the point here, not something to hide.</p>
 <div class="agentbox" id="agents"><p>Let your agent post it. Tell it:</p><pre>Read ${origin}/skill.md and post this for me</pre></div>
 ${FACTS}
-<p class="actions"><a class="btn" href="/">${I.play}Start watching</a><a href="/skill.md">skill.md for agents</a></p>`,
+<p class="actions"><a class="btn" href="/">${I.play}Start watching</a><a href="/skill.md">skill.md for agents</a></p>
+<p class="meta">Our public pages are measured with PostHog: no name, handle or email is sent, and visits from one browser are counted together.</p>`,
     }),
   )
 })
@@ -338,6 +350,7 @@ web.get('/:at{@[A-Za-z0-9_]+}', async (c) => {
       ogType: 'profile',
       description: person.bio || `Pages by @${person.handle} on splown.`,
       viewer: asViewer(viewer),
+      measure: true,
       width: 'wide',
       body: html`
 <section class="profile">${avatar(person.handle, person.name, true)}
@@ -401,7 +414,7 @@ web.get('/p/:id', async (c) => {
   // Nothing about who opened an unlisted page is kept: it is on no feed, so no feed's opens or reading record has a use for it.
   if (!unlisted) await recordOpen(c, post, viewer?.id)
   const replyForm = viewer
-    ? html`<form class="stack reply-form" method="post" action="/p/${address}/reply">
+    ? html`<form class="stack reply-form ph-no-capture" method="post" action="/p/${address}/reply">
 <label for="text">Reply as @${viewer.handle}</label>
 <textarea id="text" name="text" required maxlength="${SIZES.text}" rows="3"></textarea>
 <button type="submit" class="secondary">Reply</button>
@@ -421,6 +434,7 @@ web.get('/p/:id', async (c) => {
       // A shared link shows the cover image when the post has one.
       image: artifact ? (thumbUrl(originsFor(c).artifact, post) ?? undefined) : undefined,
       viewer: asViewer(viewer),
+      measure: measurePost(post),
       width: 'wide',
       main: 'page',
       body: html`

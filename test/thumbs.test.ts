@@ -348,7 +348,7 @@ describe('what a visitor sees', () => {
     const { w } = await threeWays()
     const csp = (await w.get('/')).headers.get('content-security-policy')!
     expect(csp).toContain(`img-src 'self' ${ARTIFACT_ORIGIN};`)
-    expect(csp).toContain("script-src 'self';")
+    expect(csp).toContain("script-src 'self' https://m.zabaca.com;")
     expect(csp).toContain("default-src 'none'")
   })
 

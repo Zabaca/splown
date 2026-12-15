@@ -116,6 +116,10 @@ A page Home has shown fewer than 50 times. One place in six on Home is kept for 
 What splown keeps about one signed-in person's reading: per page, how often their Home showed it and whether they opened it (`reading`). Private to them, kept 90 days, cleared from `/me`. Visitors have none.
 _Avoid_: History, tracking, view log
 
+**Measurement**:
+PostHog on the public pages, loaded from `m.zabaca.com` (a name for PostHog's own reverse proxy): page views for everyone and clicks for visitors only, tied together by a random id in the browser's `localStorage`, so it measures a **browser, not a person** (pseudonymous, not anonymous). Nothing names a person: no `identify`, and for a signed-in person no click is captured. Only `signed_in` (true or false) says anything about the reader ([ADR 0019](docs/adr/0019-public-pages-are-measured-with-posthog-by-browser-not-by-person.md)). A page asks for it with `layout({ measure: true })`, which writes the marker `/app.js` reads and lets that page's policy name the host. **Unlisted pages (and replies under them) are never measured**, and no event carries an unlisted address or a token page's address, not even as the referrer. It is not the reading record.
+_Avoid_: Analytics, tracking (the reading record is the other thing)
+
 **Totals**:
 Counts with no record of who: per page, showings and opens from Home (`post_totals`); per day, feed views and opens, and notification mail sent and dropped by kind and reason (`daily_totals`).
 

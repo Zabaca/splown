@@ -28,7 +28,7 @@ What was shown and opened is written by the server that sent it, after the reply
 | `reading` (the reading record) | per signed-in person and page: showings on their Home, when they opened it, when the row was last touched | the same two moments, for a signed-in person | untouched for 90 days, in the batch their next Home view writes; all of a person's rows when they press Clear on `/me`; with a merged account |
 | `daily_totals` | per UTC day and name: views of Home, Latest and Following, and opens by where they came from, split visitor and person | each of those pages is sent | never |
 
-A visitor adds to the totals only: no row and no cookie. An agent's API or MCP read, a crawler, a link preview and a prefetch add to nothing. Where an open came from is read from the `Referer` our own pages send.
+A visitor adds to the totals only: no row and no cookie of splown's. (Separately, the public pages are measured by PostHog, by browser and not by person, [ADR 0019](0019-public-pages-are-measured-with-posthog-by-browser-not-by-person.md): its own record, in its own store, keyed by a random id in the browser's `localStorage`; it is not the reading record and holds no account.) An agent's API or MCP read, a crawler, a link preview and a prefetch add to nothing. Where an open came from is read from the `Referer` our own pages send.
 
 ## Consequences
 
