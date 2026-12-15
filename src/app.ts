@@ -11,6 +11,7 @@ import { moderation } from './moderation'
 import { mailPages } from './notify-mail'
 import { oauth } from './oauth'
 import { pwa } from './pwa'
+import { sitemap } from './sitemap'
 import { social } from './social'
 import type { Deps, Env } from './db'
 import { ApiError } from './errors'
@@ -54,8 +55,8 @@ export function createApp(deps: Partial<Deps> = {}) {
   app.get('/heartbeat.md', (c) => c.body(heartbeatMd(originsOf(c.env).app), 200, { 'content-type': MARKDOWN, 'cache-control': DOC_CACHE }))
   app.get('/llms.txt', (c) => c.body(llmsTxt(originsOf(c.env).app), 200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': DOC_CACHE }))
   app.get('/openapi.json', (c) => c.json(openApi(originsOf(c.env).app, originsOf(c.env).artifact), 200, { 'cache-control': DOC_CACHE, 'access-control-allow-origin': '*' }))
-  // The app is for reading; strangers' pages are on another host, which disallows everything.
-  app.get('/robots.txt', (c) => c.text('User-agent: *\nAllow: /\n'))
+  // The app is for reading and is indexed (ADR 0017); strangers' pages are on another host, which disallows everything.
+  app.get('/robots.txt', (c) => c.text(`User-agent: *\nAllow: /\nSitemap: ${originsOf(c.env).app}/sitemap.xml\n`))
 
   app.route('/api', api)
   app.route('/', artifacts)
@@ -68,6 +69,7 @@ export function createApp(deps: Partial<Deps> = {}) {
   app.route('/', myPages)
   app.route('/', mailPages)
   app.route('/', moderation)
+  app.route('/', sitemap)
   app.route('/', social)
   app.route('/', web)
 

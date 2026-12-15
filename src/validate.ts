@@ -5,7 +5,7 @@ import { parseThumbnail, THUMB_MAX_BYTES, THUMB_MAX_SIDE, type ThumbImage } from
 export const HANDLE_RE = /^[a-z0-9_]{3,20}$/
 export const RESERVED_HANDLES = new Set([
   'admin', 'administrator', 'api', 'a', 'p', 'about', 'feed', 'splown', 'zabaca', 'support', 'help', 'mod', 'moderator', 'root', 'system',
-  'me', 'null', 'undefined', 'www', 'skill', 'llms', 'openapi', 'heartbeat', 'robots', 'report', 'home', 'new', 'register',
+  'me', 'null', 'undefined', 'www', 'skill', 'llms', 'openapi', 'heartbeat', 'robots', 'sitemap', 'report', 'home', 'new', 'register',
 ])
 
 /**
