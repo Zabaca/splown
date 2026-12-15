@@ -202,7 +202,7 @@ const MEASURE_KEY = 'phc_qdMfDqABeKmiADpXrkpyen5EYaFeMckd2333WNk5RYNy'
 // The official PostHog snippet, as the Zabaca marketplace ships it (games-cars packages/marketplace/public/analytics.js). It derives array.js from api_host.
 const POSTHOG_SNIPPET = String.raw`!function(t,e){var o,n,p,r;e.__SV||(window.posthog && window.posthog.__loaded)||(window.posthog=e,e._i=[],e.init=function(i,s,a){function g(t,e){var o=e.split(".");2==o.length&&(t=t[o[0]],e=o[1]),t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}}p||((p=t.createElement("script")).type="text/javascript",p.crossOrigin="anonymous",p.async=!0,p.src=s.api_host.replace(".i.posthog.com","-assets.i.posthog.com")+"/static/array.js",p.onerror=function(){p=null},(r=t.getElementsByTagName("script")[0]).parentNode.insertBefore(p,r));var u=e;for(void 0!==a?u=e[a]=[]:a="posthog",u.people=u.people||[],u.toString=function(t){var e="posthog";return"posthog"!==a&&(e+="."+a),t||(e+=" (stub)"),e},u.people.toString=function(){return u.toString(1)+".people (stub)"},o="al ol ll init Il Rl Tl Ml Ol za El Dl Sl capture getExtension Pl nl Hl calculateEventProperties Bl register register_once register_for_session unregister unregister_for_session Vl Cl zl getFeatureFlag getFeatureFlagPayload getFeatureFlagResult getAllFeatureFlags isFeatureEnabled reloadFeatureFlags updateFlags updateEarlyAccessFeatureEnrollment getEarlyAccessFeatures on onFeatureFlags onSurveysLoaded onSessionId getSurveys getActiveMatchingSurveys renderSurvey displaySurvey cancelPendingSurvey canRenderSurvey canRenderSurveyAsync Gl identify setPersonProperties unsetPersonProperties group resetGroups setPersonPropertiesForFlags resetPersonPropertiesForFlags setGroupPropertiesForFlags resetGroupPropertiesForFlags reset Zl shutdown setIdentity clearIdentity get_distinct_id getGroups get_session_id get_session_replay_url alias set_config startSessionRecording stopSessionRecording sessionRecordingStarted captureException addExceptionStep captureLog startExceptionAutocapture stopExceptionAutocapture loadToolbar get_property getSessionProperty Ul ql createPersonProfile setInternalOrTestUser Wl ul hl opt_in_capturing opt_out_capturing has_opted_in_capturing has_opted_out_capturing get_explicit_consent_status is_capturing clear_opt_in_out_capturing $l debug Ua Jn getPageViewId captureTraceFeedback captureTraceMetric bl".split(" "),n=0;n<o.length;n++)g(u,o[n]);e._i.push([i,s,a])},e.__SV=1)}(document,window.posthog||[])`
 
-export const APP_JS = String.raw`// splown's page script: registers the service worker, measures public pages, closes the first-visit splash in place, runs the menu drawer, hands this browser's push address to the sign-out form, and runs the "Turn on notifications" button on /activity.
+export const APP_JS = String.raw`// splown's page script: registers the service worker, measures public pages, closes the first-visit splash in place, runs the menu drawer, shares or copies a page's address from its Share button (the one on a post's page and on /me/posts), hands this browser's push address to the sign-out form, and runs the "Turn on notifications" button on /activity.
 ;(function () {
   'use strict'
   if ('serviceWorker' in navigator) {
@@ -378,6 +378,48 @@ export const APP_JS = String.raw`// splown's page script: registers the service 
     window.addEventListener('pageshow', function (event) { if (event.persisted && isOpen()) closeMenu(false) })
   }
   initMenu()
+
+  // Share (src/layout.ts, shareControl). The address is the one the server wrote into data-url and nothing read from the page's own address
+  // (a ?cursor= could ride along). With no script the button is a <details> that opens a read-only field with the address; here a press shares
+  // it through the system sheet where there is one, otherwise copies it and says so (the label, and a live region for screen readers),
+  // and opens that field with the address selected only if both fail. Both calls are made inside the press itself (a browser wants a
+  // gesture), and the one timer only puts the label back.
+  Array.prototype.forEach.call(document.querySelectorAll('[data-share]'), function (box) {
+    var summary = box.querySelector('summary'), label = box.querySelector('[data-share-label]')
+    var field = box.querySelector('[data-share-field]'), live = box.querySelector('[data-share-live]')
+    var url = box.getAttribute('data-url') || '', title = box.getAttribute('data-title') || '', idle = label.textContent, timer = 0
+    if (!url) return
+    function said(text) {
+      label.textContent = text
+      live.textContent = text
+      clearTimeout(timer)
+      timer = setTimeout(function () { label.textContent = idle; live.textContent = '' }, 2500)
+    }
+    function byHand() {
+      box.open = true
+      field.focus()
+      field.select()
+      var copied = false
+      try { copied = document.execCommand('copy') } catch (e) {}
+      if (copied) { box.open = false; said('Link copied') }
+    }
+    function copy() {
+      if (!navigator.clipboard || !navigator.clipboard.writeText) return Promise.reject(new Error('no clipboard'))
+      return navigator.clipboard.writeText(url)
+    }
+    summary.addEventListener('click', function (event) {
+      event.preventDefault()
+      var done = function () { said('Link copied') }
+      if (navigator.share) {
+        navigator.share({ title: title, url: url }).catch(function (error) {
+          if (error && error.name === 'AbortError') return
+          copy().then(done, byHand)
+        })
+        return
+      }
+      copy().then(done, byHand)
+    })
+  })
 
   // Signing out (src/auth.ts, /logout): this browser's push address goes with the form, so the server takes this
   // browser off the person's devices and the next person to use it does not get their notifications. With no script

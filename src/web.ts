@@ -27,7 +27,7 @@ import type { Deps, Env, Person } from './db'
 import { ApiError } from './errors'
 import { homeFeed, recordOpen, recordView, startOf } from './home'
 import { ago, html, raw, Raw } from './html'
-import { avatar, brandMark, I, layout, measured, PAGE_COOP, pageCsp } from './layout'
+import { avatar, brandMark, I, layout, measured, PAGE_COOP, pageCsp, shareControl } from './layout'
 import { getPostAt, listPosts, LISTED, paging, personCounts, postById, type PostRow } from './posts'
 import { thumbUrl } from './thumb'
 import { crossSite, edgeLimit, limit, originsFor, personActor, readCapped, type AppContext } from './request'
@@ -393,7 +393,10 @@ function likeControl(p: PostRow, viewer: Viewer) {
  * and are not the author's to leave out. A page with no title falls back to the plain label. The full-screen view keeps the plain label
  * whatever the title (`/p/:id/full`, which is not indexed).
  */
-const pageTitle = (p: Pick<PostRow, 'title' | 'handle'>) => (p.title ? `${p.title} by @${p.handle} on splown` : `Page by @${p.handle} on splown`)
+const pageTitle = (p: { title: string | null; handle: string }) => (p.title ? `${p.title} by @${p.handle} on splown` : `Page by @${p.handle} on splown`)
+
+/** What a post's own page is called, in its tab and in the system share sheet: a page's `pageTitle`, a reply's plain label. */
+export const titleOf = (p: { kind: string; title: string | null }, handle: string) => (p.kind === 'artifact' ? pageTitle({ title: p.title, handle }) : `Reply by @${handle} on splown`)
 
 web.get('/p/:id', async (c) => {
   const viewer = await signedIn(c)
@@ -423,7 +426,7 @@ web.get('/p/:id', async (c) => {
   return page(
     c,
     layout({
-      title: artifact ? pageTitle(post) : `Reply by @${post.handle} on splown`,
+      title: titleOf(post, post.handle),
       description: post.body.replace(/\s+/g, ' ').trim().slice(0, 160) || `A post by @${post.handle} on splown.`,
       // What a search engine may index is `post.indexable` (src/posts.ts, ADR 0017): a visible page, not a reply. Everything else, a reply's own page included, says noindex and has no canonical.
       noindex: post.indexable !== 1,
@@ -447,7 +450,7 @@ ${post.body ? html`<p class="text">${post.body}</p>` : ''}
 </div>
 ${artifact ? stage(c, post, 'page') : ''}
 <div class="page-body">
-<div class="foot">${likeControl(post, viewer)}<span>${I.comment}${countLabel(post.replies, 'reply', 'replies')}</span>${artifact ? '' : html`<a class="end" href="/p/${address}/report" rel="nofollow">${I.flag}Report</a>`}</div>
+<div class="foot">${likeControl(post, viewer)}<span>${I.comment}${countLabel(post.replies, 'reply', 'replies')}</span>${shareControl({ url: `${originsFor(c).app}/p/${address}`, title: titleOf(post, post.handle), unlisted })}${artifact ? '' : html`<a class="end" href="/p/${address}/report" rel="nofollow">${I.flag}Report</a>`}</div>
 ${artifact ? notice(post) : ''}
 <section class="replies" aria-label="Replies">
 <h2>${countLabel(post.replies, 'reply', 'replies')}</h2>

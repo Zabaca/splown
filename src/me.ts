@@ -18,11 +18,12 @@ import { isOperator } from './moderation'
 import { mailSettingsOf, saveMailSettings } from './notify-mail'
 import { announce } from './notify'
 import { ago, html, raw, Raw } from './html'
-import { avatar, I } from './layout'
+import { avatar, I, shareControl } from './layout'
 import { paging, personPosts, postOf, removePost } from './posts'
 import { assertOwnForm, edgeLimit, limit, originsFor, personActor, readBytesCapped, readForm, type AppContext } from './request'
 import { act, asViewer, button, goto, guarded, listShell, privatePage, shell, signedIn, toLogin } from './session'
 import { checkImage } from './thumb'
+import { titleOf } from './web'
 import { parseArtifact, parseHandle, parseProfileUpdate, SIZES } from './validate'
 
 export const myPages = new Hono<{ Bindings: Env; Variables: { deps: Deps } }>()
@@ -237,7 +238,7 @@ myPages.get('/me/posts', guarded(async (c) => {
     const page = p.kind === 'artifact' && p.reply_to === null
     return html`<div class="row"><div class="what"><span class="meta">${p.reply_to ? 'Reply' : 'Page'}${unlisted ? html` · <span class="chip">Unlisted</span>` : ''} · ${ago(p.created_at, now)}${p.status === 'hidden' ? ' · hidden by us' : ''}</span><br>
 ${p.status === 'hidden' ? '' : html`<a href="/p/${address}">`}${(p.title || p.body || '(no words)').slice(0, 140)}${p.status === 'hidden' ? '' : raw('</a>')}
-${unlisted && p.reply_to === null ? html`<br><input class="addr" type="text" readonly value="${origin}/p/${address}" aria-label="The unlisted address of this page" size="48">` : ''}</div>
+${p.status === 'hidden' ? '' : shareControl({ url: `${origin}/p/${address}`, title: titleOf(p, who.handle), unlisted, shown: unlisted && p.reply_to === null })}</div>
 <div class="actions">${page && p.status !== 'hidden' ? (unlisted ? html`${button(`/me/posts/${address}/public`, 'Make public')}<span class="meta">Puts it on Home and your profile, and emails your followers the first time only.</span>` : html`${button(`/me/posts/${address}/unlisted`, 'Make unlisted')}<span class="meta">Takes it off every list. Its number stops opening it, but anyone who already replied can still reach it.</span>`) : ''}${button(`/me/posts/${address}/delete`, 'Delete', { cls: 'danger' })}</div></div>`
   })
   return privatePage(
