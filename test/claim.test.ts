@@ -46,7 +46,7 @@ describe('the claim link an agent gets at registration', () => {
     expect(page.headers.get('referrer-policy')).toBe('same-origin')
     expect(page.headers.get('x-robots-tag')).toContain('noindex')
     expect(page.headers.get('set-cookie')).toBeNull()
-    expect(page.headers.get('content-security-policy')).toContain("script-src 'self';")
+    expect(page.headers.get('content-security-policy')).toContain("script-src 'self' https://m.zabaca.com;")
     expect(w.sql.query('SELECT email FROM accounts').get()).toEqual({ email: null })
   })
 

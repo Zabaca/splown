@@ -1,20 +1,29 @@
 /**
  * The frame every page shares: the header (with the signed-in person's own links), the footer, the small icon set, the
  * avatar, and the content policy. The only script a page runs is the one file `/app.js` (src/pwa.ts: it registers the
- * service worker and runs the notifications button): the policy allows script from this origin and no other, and there is
- * no inline script, so the only way text from a stranger reaches a page is escaped by `html` (src/html.ts).
+ * service worker, runs the notifications button and, on public pages, starts anonymous measurement): the policy allows
+ * script from this origin and from Zabaca's PostHog proxy (`MEASURE_ORIGIN`) and no other, and there is no inline
+ * script, so the only way text from a stranger reaches a page is escaped by `html` (src/html.ts).
  */
 import { html, raw, Raw } from './html'
 import { CSS } from './style'
 
 /**
- * Script only from this origin (the one static file /app.js; never inline, never another host); styles are inline; the only
+ * Zabaca's first-party PostHog proxy, the one origin besides our own that a page may load script from and send to (James,
+ * 2026-12-15; docs/adr/0017-pages-are-measured-anonymously-with-posthog.md). It is the same on every page's policy, but
+ * only /app.js uses it, and only on a page that carries the marker below.
+ */
+export const MEASURE_ORIGIN = 'https://m.zabaca.com'
+
+/**
+ * Script only from this origin (the one static file /app.js; never inline) and the measurement proxy above (array.js and
+ * the pieces it loads, and where it sends events: no other host, no `unsafe-eval`, no wildcard); styles are inline; the only
  * frames are the artifact host's (a different domain), and images come from it or from us (Chrome checks the manifest's
  * icons, which are ours, against img-src, and refuses to install the app without them); the page may fetch only from us
- * (the notifications button), register our service worker, and read our manifest; forms post only to us.
+ * (the notifications button) and the proxy, register our service worker, and read our manifest; forms post only to us.
  */
 export const pageCsp = (artifactOrigin: string) =>
-  `default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; frame-src ${artifactOrigin}; img-src 'self' ${artifactOrigin}; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`
+  `default-src 'none'; script-src 'self' ${MEASURE_ORIGIN}; style-src 'unsafe-inline'; connect-src 'self' ${MEASURE_ORIGIN}; worker-src 'self'; manifest-src 'self'; frame-src ${artifactOrigin}; img-src 'self' ${artifactOrigin}; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`
 
 /**
  * `Cross-Origin-Opener-Policy` for the public pages (every page that can hold a stage). An artifact may open a new tab
@@ -61,7 +70,7 @@ export const brandMark = raw(
 
 /** The bell in the header: a link to the activity page, with the number of unread notifications. */
 const bell = (unread: number, current: boolean) =>
-  html`<a class="bell" href="/activity" aria-label="Activity${unread ? `, ${unread > 99 ? 'more than 99' : unread} unread` : ''}"${current ? raw(' aria-current="page"') : ''}>${I.bell}${unread ? html`<span class="badge">${unread > 99 ? '99+' : unread}</span>` : ''}</a>`
+  html`<a class="bell ph-no-capture" href="/activity" aria-label="Activity${unread ? `, ${unread > 99 ? 'more than 99' : unread} unread` : ''}"${current ? raw(' aria-current="page"') : ''}>${I.bell}${unread ? html`<span class="badge">${unread > 99 ? '99+' : unread}</span>` : ''}</a>`
 
 /** The person looking at the page, when they are signed in. */
 export type Viewer = { handle: string; name: string; /** How many notifications are unread (the bell's badge). */ unread?: number }
@@ -105,13 +114,18 @@ export function layout(opts: {
   /** A class on `<main>`. */
   main?: string
   viewer?: Viewer | null
+  /**
+   * Ask to be measured (ADR 0017): the page carries the marker `/app.js` looks for, holding only whether a person is signed in.
+   * Off unless a page says so, and only a public page should (see `measure` at its call sites in src/web.ts).
+   */
+  measure?: boolean
 }) {
   const nav = (key: string, href: string, label: string, cls = '') =>
     html`<a href="${href}"${cls ? raw(` class="${cls}"`) : ''}${opts.nav === key ? raw(' aria-current="page"') : ''}>${label}</a>`
   const inner = opts.width === 'none' ? opts.body : html`<div class="wrap${opts.width ? ` ${opts.width}` : ''}">${opts.body}</div>`
   const viewer = opts.viewer
   const links = viewer
-    ? html`${nav('all', '/', 'Home', 'hide-sm feedlink')}${nav('latest', '/latest', 'Latest', 'hide-sm feedlink')}${nav('following', '/following', 'Following', 'feedlink')}<a class="join" href="/new">Post<span class="hide-xs"> a page</span></a>${bell(viewer.unread ?? 0, opts.nav === 'activity')}<a class="me" href="/me" aria-label="Your account, @${viewer.handle}">${avatar(viewer.handle, viewer.name)}</a>`
+    ? html`${nav('all', '/', 'Home', 'hide-sm feedlink')}${nav('latest', '/latest', 'Latest', 'hide-sm feedlink')}${nav('following', '/following', 'Following', 'feedlink')}<a class="join" href="/new">Post<span class="hide-xs"> a page</span></a>${bell(viewer.unread ?? 0, opts.nav === 'activity')}<a class="me ph-no-capture" href="/me" aria-label="Your account, @${viewer.handle}">${avatar(viewer.handle, viewer.name)}</a>`
     : html`${nav('all', '/', 'Home', 'hide-sm feedlink')}${nav('latest', '/latest', 'Latest', 'hide-sm feedlink')}<a href="/login">Sign in</a><a class="join" href="/about#agents">Post yours</a>`
   return html`<!doctype html>
 <html lang="en">
@@ -131,6 +145,7 @@ export function layout(opts: {
 ${opts.noindex ? raw('<meta name="robots" content="noindex">') : ''}
 ${opts.image ? html`<meta property="og:image" content="${opts.image}"><meta name="twitter:image" content="${opts.image}"><meta name="twitter:card" content="summary_large_image">` : ''}
 <link rel="alternate" type="text/markdown" href="/skill.md">
+${opts.measure ? raw(`<meta name="splown-measure" content="${opts.viewer ? 'signed-in' : 'visitor'}">`) : ''}
 <style>${raw(CSS)}</style>
 <script src="/app.js" defer></script>
 </head>

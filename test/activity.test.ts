@@ -203,13 +203,13 @@ describe('the activity page and the bell', () => {
   test('a visitor is sent to sign in, and the header shows no bell to them', async () => {
     const { w } = await setup()
     expect((await w.get('/activity')).headers.get('location')).toBe('/login')
-    expect((await w.get('/')).text).not.toContain('class="bell"')
+    expect((await w.get('/')).text).not.toContain('class="bell ph-no-capture"')
   })
 
   test('the bell shows the unread count on every page, and viewing the page clears it', async () => {
     const { w, owner, id } = await setup()
     const quiet = await w.get('/', { cookie: owner.cookie })
-    expect(quiet.text).toContain('<a class="bell" href="/activity" aria-label="Activity">')
+    expect(quiet.text).toContain('<a class="bell ph-no-capture" href="/activity" aria-label="Activity">')
     expect(quiet.text).not.toContain('class="badge"')
     const ada = await w.agent('ada', 'Ada')
     await like(w, ada, id)

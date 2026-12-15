@@ -2,9 +2,11 @@
  * splown as an installable app: the web app manifest, the service worker, the one small page script, the icons and the
  * offline page. All are static, served from the app host only (src/app.ts answers none of them on the artifact host).
  *
- * The page policy allows script from this origin and nothing else (`script-src 'self'`, src/layout.ts): the only script a
- * page ever runs is `/app.js`, a file below, so text from a stranger still cannot become script (an inline script is
- * refused, and no route on this host serves anything a stranger wrote as script; strangers' HTML is on another host).
+ * The page policy allows script from this origin and Zabaca's PostHog proxy and nothing else (`script-src 'self'
+ * https://m.zabaca.com`, src/layout.ts): the only script a page ever starts is `/app.js`, a file below (it loads PostHog's
+ * own array.js from the proxy on the public pages that ask, ADR 0017), so text from a stranger still cannot become script
+ * (an inline script is refused, and no route on this host serves anything a stranger wrote as script; strangers' HTML is on
+ * another host).
  *
  * What the service worker is allowed to do is deliberately small, and the reasons are here so nobody widens it by
  * accident:
@@ -22,7 +24,7 @@ import { Hono } from 'hono'
 import type { Deps, Env } from './db'
 import { html } from './html'
 import { ICONS } from './icons'
-import { layout, pageCsp } from './layout'
+import { layout, MEASURE_ORIGIN, pageCsp } from './layout'
 import { originsFor, type AppContext } from './request'
 
 export const pwa = new Hono<{ Bindings: Env; Variables: { deps: Deps } }>()
@@ -194,12 +196,53 @@ self.addEventListener('pushsubscriptionchange', function (event) {
 
 // ---- The page script ------------------------------------------------------------------------------------------------
 
-export const APP_JS = String.raw`// splown's page script: registers the service worker, closes the first-visit splash in place, runs the menu drawer, hands this browser's push address to the sign-out form, and runs the "Turn on notifications" button on /activity.
+/** PostHog's project key: write-only (it can send events and nothing else) and in every page it runs on, so it is not a secret. */
+const MEASURE_KEY = 'phc_qdMfDqABeKmiADpXrkpyen5EYaFeMckd2333WNk5RYNy'
+
+// The official PostHog snippet, as the Zabaca marketplace ships it (games-cars packages/marketplace/public/analytics.js). It derives array.js from api_host.
+const POSTHOG_SNIPPET = String.raw`!function(t,e){var o,n,p,r;e.__SV||(window.posthog && window.posthog.__loaded)||(window.posthog=e,e._i=[],e.init=function(i,s,a){function g(t,e){var o=e.split(".");2==o.length&&(t=t[o[0]],e=o[1]),t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}}p||((p=t.createElement("script")).type="text/javascript",p.crossOrigin="anonymous",p.async=!0,p.src=s.api_host.replace(".i.posthog.com","-assets.i.posthog.com")+"/static/array.js",p.onerror=function(){p=null},(r=t.getElementsByTagName("script")[0]).parentNode.insertBefore(p,r));var u=e;for(void 0!==a?u=e[a]=[]:a="posthog",u.people=u.people||[],u.toString=function(t){var e="posthog";return"posthog"!==a&&(e+="."+a),t||(e+=" (stub)"),e},u.people.toString=function(){return u.toString(1)+".people (stub)"},o="al ol ll init Il Rl Tl Ml Ol za El Dl Sl capture getExtension Pl nl Hl calculateEventProperties Bl register register_once register_for_session unregister unregister_for_session Vl Cl zl getFeatureFlag getFeatureFlagPayload getFeatureFlagResult getAllFeatureFlags isFeatureEnabled reloadFeatureFlags updateFlags updateEarlyAccessFeatureEnrollment getEarlyAccessFeatures on onFeatureFlags onSurveysLoaded onSessionId getSurveys getActiveMatchingSurveys renderSurvey displaySurvey cancelPendingSurvey canRenderSurvey canRenderSurveyAsync Gl identify setPersonProperties unsetPersonProperties group resetGroups setPersonPropertiesForFlags resetPersonPropertiesForFlags setGroupPropertiesForFlags resetGroupPropertiesForFlags reset Zl shutdown setIdentity clearIdentity get_distinct_id getGroups get_session_id get_session_replay_url alias set_config startSessionRecording stopSessionRecording sessionRecordingStarted captureException addExceptionStep captureLog startExceptionAutocapture stopExceptionAutocapture loadToolbar get_property getSessionProperty Ul ql createPersonProfile setInternalOrTestUser Wl ul hl opt_in_capturing opt_out_capturing has_opted_in_capturing has_opted_out_capturing get_explicit_consent_status is_capturing clear_opt_in_out_capturing $l debug Ua Jn getPageViewId captureTraceFeedback captureTraceMetric bl".split(" "),n=0;n<o.length;n++)g(u,o[n]);e._i.push([i,s,a])},e.__SV=1)}(document,window.posthog||[])`
+
+export const APP_JS = String.raw`// splown's page script: registers the service worker, measures public pages anonymously, closes the first-visit splash in place, runs the menu drawer, hands this browser's push address to the sign-out form, and runs the "Turn on notifications" button on /activity.
 ;(function () {
   'use strict'
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', function () {
       navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(function () {})
+    })
+  }
+
+  // Measurement (ADR 0017): PostHog through Zabaca's proxy, anonymous, and only where all three hold: this is the production
+  // app origin (so bun run dev, the tests and the workers.dev host send nothing), the page asked for it (the layout's
+  // marker, src/layout.ts; a private page, and any page whose address is a secret, never carries it), and the marker says
+  // whether a person is signed in and nothing more. There is no identify(): no person profile, no handle, no address.
+  // Persistence is localStorage, not a cookie. Every product that could put text on the page or read more of it is switched
+  // off here in code, so a dashboard setting cannot turn one on. The signed-in person's own links and the reply form carry
+  // the class ph-no-capture (src/layout.ts, src/web.ts), so autocapture never records a click on them.
+  var mark = document.querySelector('meta[name="splown-measure"]')
+  if (mark && location.origin !== 'https://splown.com') mark = null
+  if (mark) {
+    var signedIn = mark.getAttribute('content') === 'signed-in'
+    ${POSTHOG_SNIPPET}
+    window.posthog.init('${MEASURE_KEY}', {
+      api_host: '${MEASURE_ORIGIN}',
+      ui_host: 'https://us.posthog.com',
+      defaults: '2026-05-30',
+      person_profiles: 'identified_only',
+      persistence: 'localStorage',
+      autocapture: true,
+      capture_pageview: true,
+      capture_pageleave: true,
+      disable_session_recording: true,
+      disable_surveys: true,
+      disable_conversations: true,
+      disable_product_tours: true,
+      capture_exceptions: false,
+      capture_dead_clicks: false,
+      enable_heatmaps: false,
+      capture_performance: false,
+      advanced_disable_flags: true,
+      // In loaded, so the first pageview carries it.
+      loaded: function (ph) { ph.register({ signed_in: signedIn }) },
     })
   }
 

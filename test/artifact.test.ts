@@ -280,9 +280,9 @@ describe('the pages that show an artifact', () => {
       expect(csp).toContain("default-src 'none'")
       expect(csp).toContain(`frame-src ${ARTIFACT_ORIGIN};`)
       expect(csp).not.toContain("frame-src 'self'")
-      // Script from this origin only: never inline, never another host (the one file is /app.js, src/pwa.ts).
-      expect(csp).toContain("script-src 'self';")
-      expect(csp).not.toMatch(/unsafe-eval|script-src[^;]*(unsafe|https?:)/)
+      // Script from this origin and the measurement proxy only: never inline, never another host (the one file is /app.js, src/pwa.ts; test/measure.test.ts pins the proxy).
+      expect(csp).toContain("script-src 'self' https://m.zabaca.com;")
+      expect(csp).not.toMatch(/unsafe-eval|script-src[^;]*(unsafe|blob:|data:|\*)/)
       expect(csp).toContain("frame-ancestors 'none'")
       expect(res.text.toLowerCase().replace('<script src="/app.js" defer></script>', '')).not.toContain('<script')
     }
