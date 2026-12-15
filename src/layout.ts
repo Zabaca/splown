@@ -71,7 +71,25 @@ export const I = {
   info: icon('<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.8v.1"/>'),
   close: icon('<path d="M6 6l12 12M18 6L6 18"/>'),
   menu: icon('<path d="M4 6.5h16M4 12h16M4 17.5h16"/>'),
+  share: icon('<path d="M9 7H6a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1h-3M12 15V4M8.5 7.5L12 4l3.5 3.5"/>'),
   play: icon('<path d="M8 5.5v13l11-6.5-11-6.5z"/>'),
+}
+
+/**
+ * The Share control, one for the post page and /me/posts (the script is the one block in /app.js marked `data-share`). `url` is the page's
+ * whole address, written by the caller from `postAddress` on the app origin, and is the only address the script ever shares: it never
+ * reads `location`. It is a `<details>`, so with no script it still works: pressing it opens the same read-only field holding the
+ * address, ready to select and copy by hand. With script, a press shares through the system sheet or copies and says so, and opens the
+ * field itself only when both fail. An unlisted address is the page's only key, so its label says that. `shown` opens the field to begin
+ * with (/me/posts leaves an unlisted page's address in view). On a measured page (autocapture sends an element's attributes, ADR 0019) the
+ * address in `data-url` and the field is a public post's, which is public anyway; an unlisted page is never measured.
+ */
+export function shareControl(opts: { url: string; title: string; unlisted: boolean; shown?: boolean }) {
+  const label = opts.unlisted ? 'Share unlisted link' : 'Share'
+  return html`<details class="share" data-share data-url="${opts.url}" data-title="${opts.title}"${opts.shown ? raw(' open') : ''}>
+<summary class="btn secondary sm">${I.share}<span data-share-label>${label}</span></summary>
+<input class="addr" type="text" readonly value="${opts.url}" size="40" aria-label="${opts.unlisted ? 'The unlisted address of this page' : 'The address of this page'}" data-share-field>
+<span class="sr" role="status" aria-live="polite" data-share-live></span></details>`
 }
 
 export const brandMark = raw(

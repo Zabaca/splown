@@ -373,7 +373,12 @@ form.stack .check.row{font-weight:600}
 fieldset.choice{border:0;margin:0;padding:0;display:grid;gap:10px;min-width:0}
 fieldset.choice legend{padding:0;margin:0 0 8px;font-weight:600}
 .row .actions{margin-top:0}
-.row .addr{display:block;font:inherit;font-size:13px;margin:8px 0 0;width:100%;max-width:100%;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--void);color:var(--muted)}
+.share>summary{list-style:none}
+.share>summary::-webkit-details-marker{display:none}
+.share>summary:focus-visible{outline:2px solid var(--signal);outline-offset:2px}
+.foot .share>summary span{color:inherit}
+.share .addr{display:block;font:inherit;font-size:13px;margin:8px 0 0;width:100%;max-width:100%;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--void);color:var(--muted)}
+.foot .share[open]{flex:1 1 100%}
 .unlisted{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:12px 0 0}
 .unlisted .meta{margin:0}
 
