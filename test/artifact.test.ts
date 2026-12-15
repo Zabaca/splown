@@ -268,7 +268,8 @@ describe('the pages that show an artifact', () => {
     const post = await w.get(`/p/${id}`)
     expect(post.text).toContain('user content')
     expect(post.text).toContain('Canvas toy')
-    expect(post.text).toContain('<meta name="robots" content="noindex">')
+    // A visible page is indexable (ADR 0017); what is not is in test/indexing.test.ts.
+    expect(post.text).not.toContain('<meta name="robots" content="noindex">')
   })
 
   test('every page carries a policy that allows script from this origin only, and frames only the artifact host', async () => {
@@ -305,8 +306,8 @@ describe('the pages that show an artifact', () => {
     const bar = res.text.slice(res.text.indexOf('<div class="fullbar">'))
     expect(bar.startsWith('<div class="fullbar"><strong>User content. Not written or reviewed by us.</strong>')).toBe(true)
     expect((await w.get('/p/9999/full')).status).toBe(404)
-    // The post page does not put the title in the tab either.
-    expect((await w.get(`/p/${id}`)).text).toContain('<title>Page by @maker on splown</title>')
+    // The post page has it in the tab, but never alone: always followed by " by @maker on splown" (ADR 0017).
+    expect((await w.get(`/p/${id}`)).text).toContain('<title>Sign in to Google by @maker on splown</title>')
   })
 
   test('markup in a post, a name, a bio or a title is shown as text, never as markup', async () => {
