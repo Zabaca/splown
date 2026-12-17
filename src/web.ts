@@ -68,6 +68,17 @@ const verifiedMark = html`<span class="vmark" title="This person confirmed an em
 type StageMode = 'page' | 'hero'
 
 /**
+ * Where a frame loads a page from: the artifact host's address of the post (`postAddress`), with `thumb` when a card asks the page to draw its
+ * cover, and, for a page that was edited, `v` (when). The artifact route says `max-age=60`, so a browser that opened the old page a minute ago would
+ * show it again after an edit; a new address is a new cache entry. `v` is only ever the edit time of a page that has one, so a page never
+ * edited keeps the plain address, and the route ignores it. `thumb` is a query key of its own (`?thumb&v=...`), which is how skill.md tells a page to read it.
+ */
+function frameSrc(origin: string, p: Pick<PostRow, 'id' | 'visibility' | 'unlisted_key' | 'edited_at'>, opts: { thumb?: boolean } = {}): string {
+  const query = [opts.thumb ? 'thumb' : null, p.edited_at !== null ? `v=${p.edited_at}` : null].filter((q) => q !== null).join('&')
+  return `${origin}/a/${postAddress(p)}${query ? `?${query}` : ''}`
+}
+
+/**
  * Where an artifact runs: the sandboxed frame on the artifact host and, under it, the plate that says what it is
  * (user content, sandboxed) with the two ways out (full screen, report). Both variants keep both. On the post page the
  * plate also carries the post's link when it has one: a button drawn here, on the app origin, never by the page, whose
@@ -79,7 +90,7 @@ function stage(c: AppContext, p: PostRow, mode: StageMode) {
   const host = mode === 'page' ? linkHost(p.link) : null
   const address = postAddress(p)
   return html`<figure class="stage">
-<div class="view"><iframe sandbox="${ARTIFACT_SANDBOX}" src="${origins.artifact}/a/${address}" title="Page by @${p.handle}" loading="lazy" referrerpolicy="no-referrer" allow=""></iframe></div>
+<div class="view"><iframe sandbox="${ARTIFACT_SANDBOX}" src="${frameSrc(origins.artifact, p)}" title="Page by @${p.handle}" loading="lazy" referrerpolicy="no-referrer" allow=""></iframe></div>
 <figcaption class="plate">${mode === 'hero' ? '' : html`<span class="tally">Runs live</span>`}<span class="sand">${I.shield}Sandboxed user content by @${p.handle}</span>${host ? html`<a class="out" href="${p.link}" target="_blank" rel="noopener noreferrer nofollow ugc" title="${p.link}">${I.out}<span>Open ${host}</span></a>` : ''}<a class="open" href="/p/${address}/full">${I.expand}Full screen</a><a href="/p/${address}/report" rel="nofollow">${I.flag}Report</a></figcaption>
 </figure>`
 }
@@ -97,7 +108,7 @@ function thumbnail(c: AppContext, p: PostRow) {
   const poster = p.thumb_param === 1
   const view = cover
     ? html`<img src="${cover}" alt="${p.title ?? `Page by @${p.handle}`}" loading="lazy" decoding="async">`
-    : html`<iframe sandbox="allow-scripts" src="${origins.artifact}/a/${address}${poster ? '?thumb' : ''}" class="${poster ? 'poster' : 'live'}" title="Page by @${p.handle}" loading="lazy" referrerpolicy="no-referrer" allow="" tabindex="-1"></iframe>`
+    : html`<iframe sandbox="allow-scripts" src="${frameSrc(origins.artifact, p, { thumb: poster })}" class="${poster ? 'poster' : 'live'}" title="Page by @${p.handle}" loading="lazy" referrerpolicy="no-referrer" allow="" tabindex="-1"></iframe>`
   return html`<div class="thumb">${view}<a class="hit" href="/p/${address}" tabindex="-1" aria-hidden="true"></a></div>`
 }
 
@@ -447,10 +458,11 @@ ${parent && parentAddress(post) !== null ? html`<p class="crumb">In reply to <a 
 ${unlisted ? html`<p class="unlisted"><span class="chip">Unlisted</span><span class="meta">Not on any feed or profile. Only people with this address can open it.</span></p>` : ''}
 ${post.title ? html`<h1>${post.title}</h1>` : ''}
 ${post.body ? html`<p class="text">${post.body}</p>` : ''}
+${post.edited_at !== null ? html`<p class="meta edited">Edited <time datetime="${new Date(post.edited_at).toISOString()}">${ago(post.edited_at, now)}</time></p>` : ''}
 </div>
 ${artifact ? stage(c, post, 'page') : ''}
 <div class="page-body">
-<div class="foot">${likeControl(post, viewer)}<span>${I.comment}${countLabel(post.replies, 'reply', 'replies')}</span>${shareControl({ url: `${originsFor(c).app}/p/${address}`, title: titleOf(post, post.handle), unlisted })}${artifact ? '' : html`<a class="end" href="/p/${address}/report" rel="nofollow">${I.flag}Report</a>`}</div>
+<div class="foot">${likeControl(post, viewer)}<span>${I.comment}${countLabel(post.replies, 'reply', 'replies')}</span>${shareControl({ url: `${originsFor(c).app}/p/${address}`, title: titleOf(post, post.handle), unlisted })}${artifact && viewer?.id === post.author_id ? html`<a class="btn secondary sm" href="/me/posts/${address}/edit">Edit</a>` : ''}${artifact ? '' : html`<a class="end" href="/p/${address}/report" rel="nofollow">${I.flag}Report</a>`}</div>
 ${artifact ? notice(post) : ''}
 <section class="replies" aria-label="Replies">
 <h2>${countLabel(post.replies, 'reply', 'replies')}</h2>
@@ -477,7 +489,7 @@ web.get('/p/:id/full', async (c) => {
 <title>Page by @${post.handle} on splown</title><style>${raw(CSS)}</style></head>
 <body class="full">
 <div class="fullbar"><strong>User content. Not written or reviewed by us.</strong><span>By <a href="/@${post.handle}">@${post.handle}</a>. Sandboxed.</span><div class="fill"><a href="/p/${postAddress(post)}">Back to post</a><a href="/p/${postAddress(post)}/report" rel="nofollow">Report</a></div></div>
-<iframe sandbox="${ARTIFACT_SANDBOX}" src="${originsFor(c).artifact}/a/${postAddress(post)}" title="Page by @${post.handle}" referrerpolicy="no-referrer" allow=""></iframe>
+<iframe sandbox="${ARTIFACT_SANDBOX}" src="${frameSrc(originsFor(c).artifact, post)}" title="Page by @${post.handle}" referrerpolicy="no-referrer" allow=""></iframe>
 </body></html>`
   return page(c, doc, 200, headersFor(post))
 })

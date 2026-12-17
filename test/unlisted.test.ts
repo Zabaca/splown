@@ -817,9 +817,10 @@ describe('moderation', () => {
 describe('the migration', () => {
   test('applied over a database built from the earlier migrations, with rows in it, it changes no row and makes every one public', () => {
     const names = migrationNames()
-    const last = names[names.length - 1]!
-    expect(last).toBe('0015_unlisted.sql')
-    const { db } = openLocalD1(names[names.length - 2]!)
+    // This migration by name, not "the newest": a later one (0016) must not move what this test applies.
+    const last = '0015_unlisted.sql'
+    expect(names).toContain(last)
+    const { db } = openLocalD1(names[names.indexOf(last) - 1]!)
     db.run(`INSERT INTO accounts (id, handle, name, bio, email, claimed_at, status, created_at) VALUES (1, 'ada', 'Ada', '', 'ada@example.org', 1, 'active', 1), (2, 'bob', 'Bob', '', NULL, NULL, 'active', 1)`)
     db.run(`INSERT INTO posts (id, account_id, kind, title, body, reply_to, status, created_at, standing) VALUES
       (1, 1, 'artifact', 'one', 'caption', NULL, 'visible', 5000, 12.5), (2, 1, 'artifact', 'two', '', NULL, 'hidden', 6000, 13.5),

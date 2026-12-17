@@ -33,6 +33,8 @@ export type PostRow = {
   thumb_param: number
   /** The page's one outside link (https, checked by `parseLink` when it was set), or null. */
   link: string | null
+  /** When the title, caption or page last changed (milliseconds), or null for a post never edited (src/actions.ts `updatePage`). */
+  edited_at: number | null
   liked: number
   /** 1 when a search engine may be shown this post (`INDEXABLE`), else 0. */
   indexable: number
@@ -63,7 +65,7 @@ export const LISTED = `${TOP_LEVEL} AND p.visibility = 'public'`
 export const INDEXABLE = `p.status = 'visible' AND a.status = 'active' AND ${LISTED}`
 
 const SELECT = `
-  SELECT p.id, p.kind, p.title, p.body, p.link, p.reply_to, p.created_at, a.id AS author_id, a.handle, a.name, a.email IS NOT NULL AS verified,
+  SELECT p.id, p.kind, p.title, p.body, p.link, p.edited_at, p.reply_to, p.created_at, a.id AS author_id, a.handle, a.name, a.email IS NOT NULL AS verified,
     (SELECT COUNT(*) FROM likes l WHERE l.post_id = p.id) AS likes,
     (SELECT COUNT(*) FROM posts r WHERE r.reply_to = p.id AND r.status = 'visible') AS replies,
     art.bytes AS bytes, art.thumb_key AS thumb_key, COALESCE(art.thumb_param, 0) AS thumb_param,
