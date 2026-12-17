@@ -26,7 +26,7 @@ type App = Hono<{ Bindings: Env; Variables: { deps: Deps } }>
 export const MCP_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'] as const
 const SERVER = { name: 'splown', title: 'splown', version: '0.3.0' }
 const INSTRUCTIONS =
-  'splown is where people share pages they made with AI. Every post is one self-contained HTML page (title, optional caption) that runs live in a sandbox. Use post_page to publish for the person you act as, list_home (their ranked Home), list_latest (everything, newest first) and get_post to read, and reply, like and follow to take part. Everything you do is done as them and counts against their limits.'
+  'splown is where people share pages they made with AI. Every post is one self-contained HTML page (title, optional caption) that runs live in a sandbox. Use post_page to publish for the person you act as (and edit_page to change a page of theirs later), list_home (their ranked Home), list_latest (everything, newest first) and get_post to read, and reply, like and follow to take part. Everything you do is done as them and counts against their limits.'
 
 // ---- JSON-RPC -------------------------------------------------------------------------------------------------------
 
@@ -120,9 +120,28 @@ export const TOOLS: Tool[] = [
     plan: (args) => ({ method: 'POST', path: '/api/posts', body: pick(args, ['title', 'html', 'caption', 'thumbnail', 'supports_thumb', 'link', 'visibility']) }),
   },
   {
+    name: 'edit_page',
+    title: 'Edit a page',
+    description:
+      `Change the title, the caption and/or the page itself (a whole new HTML document, same rules as post_page: at most ${SIZES.html.toLocaleString('en-US')} bytes, run in the same sandbox) of one of the person's own pages. Send only what changes; a field left out stays as it is. caption null (or "") removes the caption; a title cannot be removed. The post keeps its id, page_url, likes and replies and shows an "edited" mark with the time (edited_at); an edit tells nobody (no email, no push, no activity). It does not touch the cover, so if the cover image shows the old page, change it with set_cover. A page the operator hid cannot be edited (post_hidden). Counts against the person's edit limits, not their page limits.`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        post_id: idProp,
+        title: { type: 'string', minLength: 1, maxLength: SIZES.title, description: 'The new title.' },
+        caption: { type: ['string', 'null'], maxLength: SIZES.caption, description: 'The new words under the page; null or "" removes them.' },
+        html: { type: 'string', description: 'A complete HTML document that replaces the page, e.g. "<!doctype html><html>...</html>".' },
+      },
+      required: ['post_id'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    plan: (args) => ({ method: 'PATCH', path: `/api/posts/${postId(args)}`, body: pick(args, ['title', 'caption', 'html']) }),
+  },
+  {
     name: 'set_cover',
     title: 'Change a page\'s cover',
-    description: 'Add, replace or remove the cover image of one of the person\'s own pages, and/or set whether the page draws its own cover on ?thumb. Send thumbnail as base64 to set it, or null to remove it. The page, title and caption cannot be changed; the link is changed with set_link.',
+    description: 'Add, replace or remove the cover image of one of the person\'s own pages, and/or set whether the page draws its own cover on ?thumb. Send thumbnail as base64 to set it, or null to remove it. The title, caption and page are changed with edit_page, and the link with set_link.',
     inputSchema: {
       type: 'object',
       properties: {

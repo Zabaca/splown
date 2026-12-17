@@ -97,7 +97,7 @@ describe('the protocol', () => {
     const { w, key } = await world()
     const res = await mcp(w, key, rpc('tools/list'))
     const tools = res.json.result.tools as { name: string; description: string; inputSchema: any; annotations: any; plan?: unknown }[]
-    expect(tools.map((t) => t.name)).toEqual(['whoami', 'post_page', 'set_cover', 'set_link', 'set_visibility', 'list_home', 'list_latest', 'get_post', 'reply', 'like', 'follow', 'notifications', 'home'])
+    expect(tools.map((t) => t.name)).toEqual(['whoami', 'post_page', 'edit_page', 'set_cover', 'set_link', 'set_visibility', 'list_home', 'list_latest', 'get_post', 'reply', 'like', 'follow', 'notifications', 'home'])
     for (const t of tools) {
       expect(t.inputSchema.type).toBe('object')
       expect(t.description.length).toBeGreaterThan(20)

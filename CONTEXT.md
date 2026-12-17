@@ -59,6 +59,10 @@ _Avoid_: App, document, upload
 A row in `posts`: either a page (title, optional caption, optional **Link**, one artifact) or a **Reply**. Hidden by the **Operator** (and restorable by them) or deleted by its person; a hidden or deleted post's row stays so replies keep a parent.
 _Avoid_: Text post, link post (refused since 0005)
 
+**Edit**, **Edited**:
+A page's person changing its title, its caption or the page itself after posting, with the post keeping its number, address, likes, replies and standing (`edited_at`, `updatePage` in `src/actions.ts`, [ADR 0020](docs/adr/0020-a-person-can-edit-their-own-page-and-the-post-keeps-its-number.md)). The post then shows **Edited** with the time and the API gives `edited_at`; an edit tells nobody (no mail, push or Activity), and sending what is already there is not one. A reply, a hidden page and a deleted page cannot be edited. A cover, a link and a visibility change are not edits of the page, and are not marked.
+_Avoid_: Update (a person's profile is updated), repost (the old way: a new post and a delete), revision, version (no history is kept)
+
 **Unlisted** (page):
 A page posted so that it is on no list, profile, count or follower mail, and opened only at its **Unlisted address** by anyone who has it, on both doors; its number answers as a number that never existed ([ADR 0018](docs/adr/0018-an-unlisted-page-is-reached-only-by-an-address-of-its-own.md)). The author can make it public (the first time counts as posting) or a public page unlisted. The other state is **public** (`visibility: "public"`). Not the same as hidden, which is the **Operator's** `status`.
 _Avoid_: Unpublished, private, draft, secret, hidden

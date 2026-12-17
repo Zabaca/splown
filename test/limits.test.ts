@@ -204,7 +204,7 @@ describe('limits a person cannot start again by changing keys', () => {
 
   test('each person rule is what five keys and the web could do together, for the same window as a key rule', () => {
     expect(PERSON_TIMES_KEY).toBe(MAX_KEYS_PER_PERSON + 1)
-    const lists: Array<readonly Rule[]> = [LIMITS.post, LIMITS.artifact, LIMITS.reply, LIMITS.react, rulesFor('post', true), rulesFor('artifact', true)]
+    const lists: Array<readonly Rule[]> = [LIMITS.post, LIMITS.artifact, LIMITS.edit, LIMITS.reply, LIMITS.react, rulesFor('post', true), rulesFor('artifact', true)]
     for (const list of lists) {
       const person = list.filter((r) => r.scope === 'person')
       expect(person).toHaveLength(1)

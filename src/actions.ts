@@ -4,14 +4,14 @@
  * so they count their own rate limits and check their own credentials; everything that changes a row is here.
  */
 import { newUnlistedKey, parseRef, refClause, type Visibility } from './address'
-import { utf8Length } from './crypto'
+import { sha256Hex, utf8Length } from './crypto'
 import type { Db, Env } from './db'
 import { ApiError, notFound } from './errors'
 import { getPostAt, idAt, type PostRow } from './posts'
 import { refreshStanding } from './standing'
 import { dropObject, putArtifact, putThumb } from './store'
 import type { ThumbImage } from './thumb'
-import type { ThumbUpdate } from './validate'
+import type { PageUpdate, ThumbUpdate } from './validate'
 
 /**
  * Publish a page. The page (and its cover image, when it has one) goes to R2 first, so a row never points at an object
@@ -81,6 +81,63 @@ export async function updateThumb(env: Pick<Env, 'DB' | 'ARTIFACTS'>, postId: nu
   // A cover is part of a page's standing.
   await refreshStanding(db, [postId])
   return true
+}
+
+/**
+ * Change a page's title, caption and/or HTML (an edit). A field that is left out, or sent as what is already there, is not a change, and
+ * when nothing differs nothing is written and `changed` is false; otherwise the post is marked edited (`edited_at`, which the post page
+ * shows and the frames and the sitemap read). The post keeps its number, address, likes, replies and posting time, and nobody is told:
+ * nothing here calls `announce`, and standing is not refreshed because none of its inputs moves.
+ *
+ * Writes are ordered as posting and deleting are (src/store.ts): the new page goes to R2 first under a key of its own (an object is never
+ * overwritten, so a reader is never pointed at half a page), then ONE batch swaps the artifact row's key, bytes and hash and writes the
+ * words, and only then is the old object dropped. If the put fails nothing is recorded (the title sent with the page is not written
+ * either); if the batch fails or loses a race the new object is dropped again and the post stands as it was. The swap names the key it
+ * read, so a second edit that got there first is not overwritten from a stale read (409 `conflict`, nothing written). A hidden post
+ * is refused (409 `post_hidden`): the operator's reading of it, and a restore later, must be of what was hidden.
+ */
+export async function updatePage(env: Pick<Env, 'DB' | 'ARTIFACTS'>, postId: number, change: PageUpdate, now: number): Promise<{ changed: boolean }> {
+  const db = env.DB
+  const current = await db
+    .prepare(`SELECT p.title, p.body, p.status, art.r2_key, art.sha256 FROM posts p JOIN artifacts art ON art.post_id = p.id WHERE p.id = ? AND p.kind = 'artifact' AND p.status <> 'deleted'`)
+    .bind(postId)
+    .first<{ title: string | null; body: string; status: string; r2_key: string; sha256: string }>()
+  if (!current) throw notFound('That post')
+  if (current.status !== 'visible') {
+    throw new ApiError(409, 'post_hidden', 'This page was hidden, so its title, caption and page cannot be changed.', 'Its cover and link can still be changed. If you think it was hidden by mistake, ask the person who runs splown.')
+  }
+  const title = change.title ?? current.title ?? ''
+  const text = change.text ?? current.body
+  const pageSha = change.html === undefined ? null : await sha256Hex(change.html)
+  const newPage = change.html !== undefined && pageSha !== current.sha256
+  if (!newPage && title === (current.title ?? '') && text === current.body) return { changed: false }
+
+  const conflict = () => new ApiError(409, 'conflict', 'This page changed or was hidden while your edit ran, so nothing was changed.', 'Read the post again and send the edit again.')
+  if (!newPage) {
+    const res = await db.batch([db.prepare(`UPDATE posts SET title = ?, body = ?, edited_at = ? WHERE id = ? AND kind = 'artifact' AND status = 'visible'`).bind(title, text, now, postId)])
+    if ((res[0]?.meta?.changes ?? 0) !== 1) throw conflict()
+    return { changed: true }
+  }
+
+  const stored = await putArtifact(env.ARTIFACTS, change.html!)
+  try {
+    const [swapped] = await db.batch([
+      db
+        .prepare(`UPDATE artifacts SET bytes = ?, sha256 = ?, r2_key = ? WHERE post_id = ? AND r2_key = ? AND EXISTS (SELECT 1 FROM posts WHERE id = ? AND status = 'visible')`)
+        .bind(utf8Length(change.html!), stored.sha256, stored.key, postId, current.r2_key, postId),
+      // Guarded by the swap having happened: the words are written only when the artifact row names the new object.
+      db
+        .prepare(`UPDATE posts SET title = ?, body = ?, edited_at = ? WHERE id = ? AND kind = 'artifact' AND status = 'visible' AND (SELECT r2_key FROM artifacts WHERE post_id = ?) = ?`)
+        .bind(title, text, now, postId, postId, stored.key),
+    ])
+    if ((swapped?.meta?.changes ?? 0) !== 1) throw conflict()
+  } catch (error) {
+    await dropObject(env.ARTIFACTS, stored.key)
+    throw error
+  }
+  // The row names the new page; the old one is nobody's now. A failed delete leaves an orphan that costs a few kilobytes.
+  await dropObject(env.ARTIFACTS, current.r2_key)
+  return { changed: true }
 }
 
 /** Set, replace or (null) remove a page's link. The value has been through `parseLink`. A row that is not a page changes nothing and returns false. */

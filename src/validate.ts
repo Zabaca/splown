@@ -46,14 +46,12 @@ export const SIZES = {
   link: 500,
   /** UTF-8 bytes of an artifact's page. */
   html: HTML_MAX_BYTES,
-  /** The most a JSON request body may be: a page and the cost of escaping it, a cover image as base64, and the JSON around them. */
+  /** The most a JSON request body may be, for a new post and for a change to one (a replaced page and a cover may come together): a page and the cost of escaping it, a cover image as base64, and the JSON around them. */
   postBody: HTML_MAX_BYTES * JSON_ESCAPE_ALLOWANCE + Math.ceil(THUMB_MAX_BYTES / 3) * 4 + FRAMING_BYTES,
   /** The most a cover image may be, in bytes of the image itself (not its base64). */
   thumb: THUMB_MAX_BYTES,
   /** The most pixels a cover image may have on one side. */
   thumbSide: THUMB_MAX_SIDE,
-  /** The most a JSON request that only sets a cover may be: the image as base64 (4 characters per 3 bytes) and the JSON around it. */
-  thumbBody: Math.ceil(THUMB_MAX_BYTES / 3) * 4 + 4_000,
   /** The most an upload form may be: the page itself, a cover image, a title and a caption, and the form's own framing. */
   upload: HTML_MAX_BYTES + THUMB_MAX_BYTES + FRAMING_BYTES,
   smallBody: 16_000,
@@ -207,6 +205,17 @@ export function parseArtifact(body: Json): { title: string; text: string; html: 
   }
   const captionField = body.text !== undefined ? 'text' : 'caption'
   const text = str(body, captionField, { max: SIZES.caption, hint: `The caption is up to ${SIZES.caption} characters.` }) ?? ''
+  const html = parseHtml(body)
+  const thumbnail = body.thumbnail === undefined || body.thumbnail === null ? null : parseThumbnail(body.thumbnail)
+  const link = body.link === undefined || body.link === null ? null : parseLink(body.link)
+  return { title, text, html, thumbnail, thumbParam: bool(body, 'supports_thumb') ?? false, link, visibility: parseVisibility(body) ?? 'public' }
+}
+
+/**
+ * A page's HTML: a non-empty string of at most `SIZES.html` UTF-8 bytes. The one rule for the `html` of a new page and of a page being
+ * replaced (an edit), so neither is looser; what the page may DO is the sandbox's business at serving time (src/artifact.ts), not checked here.
+ */
+export function parseHtml(body: Json): string {
   const html = body.html
   if (typeof html !== 'string' || html.trim() === '') {
     throw invalid('html', 'is required and must be a non-empty string.', 'Send a complete, self-contained HTML document: inline CSS and JS, no build step.')
@@ -215,30 +224,46 @@ export function parseArtifact(body: Json): { title: string; text: string; html: 
   if (bytes > SIZES.html) {
     throw new ApiError(413, 'artifact_too_large', `html is ${bytes} bytes; the limit is ${SIZES.html}.`, 'Inline less: shrink images, drop unused libraries, or load libraries from a CDN.', { limit_bytes: SIZES.html })
   }
-  const thumbnail = body.thumbnail === undefined || body.thumbnail === null ? null : parseThumbnail(body.thumbnail)
-  const link = body.link === undefined || body.link === null ? null : parseLink(body.link)
-  return { title, text, html, thumbnail, thumbParam: bool(body, 'supports_thumb') ?? false, link, visibility: parseVisibility(body) ?? 'public' }
+  return html
 }
 
 /** What an owner changes on a page they already posted: its cover image (a string sets it, null removes it) and the `?thumb` flag. */
 export type ThumbUpdate = { image?: ThumbImage | null; param?: boolean }
 
-/** Everything a person may change on a page already posted: its cover (`thumb`, when either cover field was sent), its link (a string sets or replaces it, null removes it) and who can find it (`visibility`). */
-export type PostUpdate = { thumb?: ThumbUpdate; link?: string | null; visibility?: Visibility }
+/**
+ * What an owner changes in a page's own content: any of its title, its caption (`text`; '' is no caption) and its HTML. A field
+ * left out is left as it is. Applied by `updatePage` (src/actions.ts), which marks the post edited only when one of them differs.
+ */
+export type PageUpdate = { title?: string; text?: string; html?: string }
+
+/** Everything a person may change on a page already posted: its content (`page`), its cover (`thumb`, when either cover field was sent), its link (a string sets or replaces it, null removes it) and who can find it (`visibility`). */
+export type PostUpdate = { page?: PageUpdate; thumb?: ThumbUpdate; link?: string | null; visibility?: Visibility }
+
+const NOTHING_TO_CHANGE = 'Send "title", "caption" (an empty string or null removes it), "html" (a whole new page), "thumbnail" (base64 PNG, JPEG or WebP, or null to remove it), "supports_thumb" (true or false), "link" (an https address, or null to remove it), "visibility" ("public" or "unlisted"), or any of them together.'
 
 export function parsePostUpdate(body: Json): PostUpdate {
+  const page: PageUpdate = {}
+  // A title cannot be taken away (a null is refused like an empty one); a caption can (null, or empty, is none).
+  if (body.title !== undefined) page.title = str(body, 'title', { required: true, max: SIZES.title, hint: `A page keeps a title: send "title" as 1 to ${SIZES.title} characters, or leave it out to keep the one it has.` })!
+  if (body.text !== undefined && body.caption !== undefined) throw invalid('caption', 'is the same field as text.', 'Send one of text or caption.')
+  const captionField = body.text !== undefined ? 'text' : 'caption'
+  if (body[captionField] !== undefined) {
+    page.text = body[captionField] === null ? '' : (str(body, captionField, { max: SIZES.caption, hint: `The caption is up to ${SIZES.caption} characters; send an empty string or null to remove it.` }) ?? '')
+  }
+  if (body.html !== undefined) page.html = parseHtml(body)
   const thumb: ThumbUpdate = {}
   if (body.thumbnail !== undefined) thumb.image = body.thumbnail === null ? null : parseThumbnail(body.thumbnail)
   const param = bool(body, 'supports_thumb')
   if (param !== undefined) thumb.param = param
   const update: PostUpdate = {}
+  if (page.title !== undefined || page.text !== undefined || page.html !== undefined) update.page = page
   if (thumb.image !== undefined || thumb.param !== undefined) update.thumb = thumb
   if (body.link !== undefined) update.link = body.link === null ? null : parseLink(body.link)
   if (body.visibility === null) throw invalid('visibility', 'must be "public" or "unlisted".', VISIBILITY_HINT)
   const visibility = parseVisibility(body)
   if (visibility !== undefined) update.visibility = visibility
-  if (update.thumb === undefined && update.link === undefined && update.visibility === undefined) {
-    throw invalid('thumbnail', 'nothing to change.', 'Send "thumbnail" (base64 PNG, JPEG or WebP, or null to remove it), "supports_thumb" (true or false), "link" (an https address, or null to remove it), "visibility" ("public" or "unlisted"), or any of them together.')
+  if (update.page === undefined && update.thumb === undefined && update.link === undefined && update.visibility === undefined) {
+    throw invalid('thumbnail', 'nothing to change.', NOTHING_TO_CHANGE)
   }
   return update
 }

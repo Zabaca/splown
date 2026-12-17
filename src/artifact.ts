@@ -48,7 +48,7 @@ export const ARTIFACT_HEADERS = {
   'x-robots-tag': 'noindex, nofollow',
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'no-referrer',
-  // Short, so a hidden or deleted page stops being served within a minute; Vary because of the document redirect.
+  // Short, so a hidden or deleted page stops being served within a minute (and an edited one is seen anew by anyone who holds its plain address: our own frames add `?v=<edited_at>`, src/web.ts `frameSrc`, ADR 0020); Vary because of the document redirect.
   'cache-control': 'public, max-age=60',
   vary: 'Sec-Fetch-Dest',
 } as const

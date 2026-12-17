@@ -1,6 +1,6 @@
 /**
  * A signed-in person's own pages: /me (their profile, the agents that post for them, and what is kept about their reading, with the button that clears it), /me/posts (to delete what
- * they posted), and /new (post a page from the web, with no agent). Server-rendered forms (no script of its own). Every POST
+ * they posted, and to edit a page's title, caption or page), and /new (post a page from the web, with no agent). Server-rendered forms (no script of its own). Every POST
  * goes through `assertOwnForm` (Origin must be this app's) and needs the session cookie (src/session.ts); the pages are
  * never cached or indexed.
  *
@@ -9,7 +9,7 @@
  */
 import { Hono } from 'hono'
 import { addKey, changeHandle, handleChangeOpensAt, HANDLE_CHANGE_DAYS, MAX_KEYS_PER_PERSON, personKeys, replaceKey, revokeKey, setKeyPaused, updateProfile, type Me } from './account'
-import { insertArtifact, setVisibility } from './actions'
+import { insertArtifact, setVisibility, updatePage } from './actions'
 import { addressable, postAddress, type Visibility } from './address'
 import type { Deps, Env } from './db'
 import { ApiError, invalid } from './errors'
@@ -19,12 +19,12 @@ import { mailSettingsOf, saveMailSettings } from './notify-mail'
 import { announce } from './notify'
 import { ago, html, raw, Raw } from './html'
 import { avatar, I, shareControl } from './layout'
-import { paging, personPosts, postOf, removePost } from './posts'
+import { paging, personPosts, postById, postOf, removePost, type PostRow } from './posts'
 import { assertOwnForm, edgeLimit, limit, originsFor, personActor, readBytesCapped, readForm, type AppContext } from './request'
 import { act, asViewer, button, goto, guarded, listShell, privatePage, shell, signedIn, toLogin } from './session'
 import { checkImage } from './thumb'
 import { titleOf } from './web'
-import { parseArtifact, parseHandle, parseProfileUpdate, SIZES } from './validate'
+import { parseArtifact, parseHandle, parsePostUpdate, parseProfileUpdate, SIZES } from './validate'
 
 export const myPages = new Hono<{ Bindings: Env; Variables: { deps: Deps } }>()
 
@@ -239,7 +239,7 @@ myPages.get('/me/posts', guarded(async (c) => {
     return html`<div class="row"><div class="what"><span class="meta">${p.reply_to ? 'Reply' : 'Page'}${unlisted ? html` · <span class="chip">Unlisted</span>` : ''} · ${ago(p.created_at, now)}${p.status === 'hidden' ? ' · hidden by us' : ''}</span><br>
 ${p.status === 'hidden' ? '' : html`<a href="/p/${address}">`}${(p.title || p.body || '(no words)').slice(0, 140)}${p.status === 'hidden' ? '' : raw('</a>')}
 ${p.status === 'hidden' ? '' : shareControl({ url: `${origin}/p/${address}`, title: titleOf(p, who.handle), unlisted, shown: unlisted && p.reply_to === null })}</div>
-<div class="actions">${page && p.status !== 'hidden' ? (unlisted ? html`${button(`/me/posts/${address}/public`, 'Make public')}<span class="meta">Puts it on Home and your profile, and emails your followers the first time only.</span>` : html`${button(`/me/posts/${address}/unlisted`, 'Make unlisted')}<span class="meta">Takes it off every list. Its number stops opening it, but anyone who already replied can still reach it.</span>`) : ''}${button(`/me/posts/${address}/delete`, 'Delete', { cls: 'danger' })}</div></div>`
+<div class="actions">${page && p.status !== 'hidden' ? html`<a class="btn secondary sm" href="/me/posts/${address}/edit">Edit</a>` : ''}${page && p.status !== 'hidden' ? (unlisted ? html`${button(`/me/posts/${address}/public`, 'Make public')}<span class="meta">Puts it on Home and your profile, and emails your followers the first time only.</span>` : html`${button(`/me/posts/${address}/unlisted`, 'Make unlisted')}<span class="meta">Takes it off every list. Its number stops opening it, but anyone who already replied can still reach it.</span>`) : ''}${button(`/me/posts/${address}/delete`, 'Delete', { cls: 'danger' })}</div></div>`
   })
   return privatePage(
     c,
@@ -277,6 +277,100 @@ const visibilityRoute = (to: Visibility) =>
   )
 myPages.post('/me/posts/:id/public', visibilityRoute('public'))
 myPages.post('/me/posts/:id/unlisted', visibilityRoute('unlisted'))
+
+// ---- Edit a page ----------------------------------------------------------------------------------------------------
+
+const NOT_EDITABLE = 'That page is not yours, is hidden, or is already deleted.'
+
+/** The signed-in person's own page, as readers see it, or null: not theirs, a reply, hidden by the operator (its words and page stay as they were hidden) or deleted. */
+async function editablePage(c: AppContext, who: Me): Promise<PostRow | null> {
+  const found = await ownPost(c, who)
+  if (!found || found.kind !== 'artifact') return null
+  return postById(c.env.DB, found.id, who.id)
+}
+
+const editForm = (c: AppContext, who: Me, post: PostRow, values: { title?: string; caption?: string } = {}, error?: string, status = 200) =>
+  privatePage(
+    c,
+    shell(
+      'Edit your page',
+      html`<p class="crumb"><a href="/p/${postAddress(post)}">Back to the post</a></p>
+<h1>Edit your page</h1>
+<p class="lede">Change the title, the caption or the page itself. The post keeps its address, its likes and its replies, nobody is told, and it shows that it was edited.</p>
+<div class="panel">
+<form class="stack" method="post" action="/me/posts/${postAddress(post)}/edit" enctype="multipart/form-data">
+${error ? html`<p class="notice" role="alert">${error}</p>` : ''}
+<label for="title">Title</label>
+<input id="title" name="title" required maxlength="${SIZES.title}" value="${values.title ?? post.title ?? ''}">
+<label for="caption">Caption (optional)</label>
+<textarea id="caption" name="caption" maxlength="${SIZES.caption}" rows="3">${values.caption ?? post.body}</textarea>
+<label for="file">Replace the page (optional)</label>
+<input id="file" name="file" type="file" accept=".html,.htm,text/html">
+<p class="hint">Leave this empty to keep the page as it is. A new .html file takes the page's place, up to ${SIZES.html.toLocaleString('en-US')} bytes, and runs in the same sandbox. A cover image you gave it stays as it is.</p>
+<button type="submit">Save changes</button>
+</form>
+</div>`,
+      asViewer(who),
+    ),
+    status,
+  )
+
+myPages.get('/me/posts/:id/edit', guarded(async (c) => {
+  const who = await signedIn(c)
+  if (!who) return toLogin()
+  const post = await editablePage(c, who)
+  if (!post) return notFoundHere(c, who, NOT_EDITABLE)
+  return editForm(c, who, post)
+}))
+
+/**
+ * Save an edit: the same `parsePostUpdate` and the same `updatePage` as the API's PATCH, so the web is no looser (a file is read as the page's
+ * `html`, under the upload form's rules: an .html file of UTF-8 text, within the size cap). No file keeps the page. A refusal shows the form again with what was typed.
+ */
+myPages.post('/me/posts/:id/edit', guarded(async (c) => {
+  assertOwnForm(c)
+  const who = await signedIn(c)
+  if (!who) return toLogin()
+  const actor = personActor(who)
+  await edgeLimit(c, 'RL_POST', actor.id)
+  await limit(c, actor, ['write'])
+  const post = await editablePage(c, who)
+  if (!post) return notFoundHere(c, who, NOT_EDITABLE)
+  const type = c.req.header('content-type') ?? ''
+  if (!/^multipart\/form-data\b/i.test(type)) throw new ApiError(415, 'form_required', 'Send this from the form on the Edit screen.', 'Open the page\'s Edit link and use its form.')
+  const tooBig = () => new ApiError(413, 'artifact_too_large', `That upload is over ${SIZES.html.toLocaleString('en-US')} bytes.`, 'Inline less: shrink images, drop unused libraries, or load libraries from a CDN.', { limit_bytes: SIZES.html })
+  if (Number(c.req.header('content-length') ?? '0') > SIZES.upload) throw tooBig()
+  const bytes = await readBytesCapped(c.req.raw, SIZES.upload, tooBig)
+  let form: FormData
+  try {
+    form = await new Response(bytes, { headers: { 'content-type': type } }).formData()
+  } catch {
+    throw new ApiError(400, 'invalid_form', 'That upload could not be read.', 'Open the Edit screen and try the form again.')
+  }
+  const text = (name: string) => (typeof form.get(name) === 'string' ? (form.get(name) as string) : '')
+  const typed = { title: text('title'), caption: text('caption') }
+  try {
+    // A browser sends an empty file part when none was chosen: that keeps the page.
+    const file = form.get('file')
+    let page: string | undefined
+    if (file instanceof File && file.size > 0) {
+      if (!/\.html?$/i.test(file.name)) throw invalid('file', 'must be an .html file.', 'Choose a page saved as .html, or leave the file empty to keep the page.')
+      if (file.size > SIZES.html) throw tooBig()
+      try {
+        page = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer())
+      } catch {
+        throw invalid('file', 'is not UTF-8 text.', 'Save the page as UTF-8 and upload it again.')
+      }
+    }
+    const update = parsePostUpdate({ title: typed.title, caption: typed.caption, ...(page === undefined ? {} : { html: page }) })
+    await limit(c, actor, ['edit'])
+    await updatePage(c.env, post.id, update.page!, c.get('deps').now())
+    return goto(`/p/${postAddress(post)}`)
+  } catch (error) {
+    if (error instanceof ApiError && (error.status === 400 || error.status === 413)) return editForm(c, who, post, typed, `${error.message} ${error.hint}`, error.status)
+    throw error
+  }
+}))
 
 // ---- Post a page from the web ---------------------------------------------------------------------------------------
 

@@ -6,7 +6,7 @@
  */
 import { Hono } from 'hono'
 import { createAgentAccount, HandleTaken, handleTaken, issueClaimLink, personByHandle, updateProfile } from './account'
-import { followPerson, insertArtifact, insertReply, likePost, setVisibility, unfollowPerson, unlikePost, updateLink, updateThumb, visibleOr404 } from './actions'
+import { followPerson, insertArtifact, insertReply, likePost, setVisibility, unfollowPerson, unlikePost, updateLink, updatePage, updateThumb, visibleOr404 } from './actions'
 import { addressable, addressValue, parentAddress, parseRef, postAddress } from './address'
 import type { Caller, Db, Deps, Env, Person } from './db'
 import { connectApi } from './connect'
@@ -50,6 +50,7 @@ export function presentPost(row: PostRow, origins: Origins, viewer?: boolean) {
   if (row.body) post[reply ? 'text' : 'caption'] = row.body
   if (reply) post.reply_to = ((a) => (a === null ? null : addressValue(a)))(parentAddress(row))
   if (row.link) post.link = row.link
+  if (row.edited_at !== null) post.edited_at = iso(row.edited_at)
   if (row.kind === 'artifact') {
     const cover = thumbUrl(origins.artifact, row)
     post.artifact = { raw_url: `${origins.artifact}/a/${address}`, bytes: row.bytes, supports_thumb: row.thumb_param === 1, ...(cover ? { thumbnail_url: cover } : {}) }
@@ -415,9 +416,11 @@ api.get('/posts/:id', async (c) => {
 })
 
 /**
- * Change a page of your own: its cover (`thumbnail`, a PNG, JPEG or WebP as base64, which adds or replaces the image;
- * null removes it; and/or `supports_thumb`, true or false), its link (`link`, an https address; null removes it) and who can
- * find it (`visibility`, "public" or "unlisted", which moves the replies under it too). The page, title and caption stay as they were.
+ * Change a page of your own: its title (`title`), its caption (`caption`, or `text`; an empty string or null removes it) and the page
+ * itself (`html`, a whole new document under the size rule of posting), its cover (`thumbnail`, a PNG, JPEG or WebP as base64, which adds
+ * or replaces the image; null removes it; and/or `supports_thumb`, true or false), its link (`link`, an https address; null removes it) and
+ * who can find it (`visibility`, "public" or "unlisted", which moves the replies under it too). The post keeps its number, address, likes
+ * and replies; a change to the title, caption or page marks it edited (`edited_at`) and tells nobody (no mail, no push, no activity).
  * An unlisted page of yours is found by its number here, as it is on /me/posts, and by its unlisted address.
  */
 api.patch('/posts/:id', async (c) => {
@@ -425,16 +428,21 @@ api.patch('/posts/:id', async (c) => {
   await limit(c, keyActor(me), ['write'])
   const raw = c.req.param('id')
   if (!parseRef(raw)) throw notFound(`Post ${raw}`)
-  const update = parsePostUpdate(await readJson(c, SIZES.thumbBody))
+  const update = parsePostUpdate(await readJson(c, SIZES.postBody))
   const own = await postOf(c.env.DB, raw, me.id)
   if (!own) throw notFound(`Post ${raw}`)
   if (own.account_id !== me.id) {
     throw new ApiError(403, 'not_your_post', 'You can only change posts of the person you post as.', 'Post your own page instead: POST /api/posts.')
   }
   const id = own.id
-  const notAPage = () => new ApiError(400, 'not_a_page', 'That post is not a page, so it has no cover, no link and no visibility.', 'Only a page (an artifact) can have a cover image, a ?thumb flag, a link or a visibility.')
+  const notAPage = () => new ApiError(400, 'not_a_page', 'That post is not a page, so it has no title, caption, page, cover, link or visibility to change.', 'Only a page (an artifact) can be edited, or have a cover image, a ?thumb flag, a link or a visibility.')
   // Checked before anything is written, so a reply never gets half of a change.
   if (own.kind !== 'artifact') throw notAPage()
+  // The words and the page first: the one change that can be refused for the post's state (hidden), so a refusal leaves the cover, link and visibility alone too.
+  if (update.page) {
+    await limit(c, keyActor(me), ['edit'])
+    await updatePage(c.env, id, update.page, c.get('deps').now())
+  }
   if (update.thumb && !(await updateThumb(c.env, id, update.thumb))) throw notAPage()
   if (update.link !== undefined && !(await updateLink(c.env.DB, id, update.link))) throw notAPage()
   if (update.visibility !== undefined) {

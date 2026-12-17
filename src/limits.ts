@@ -49,6 +49,15 @@ export const LIMITS = {
     { scope: 'key', per: 'day', limit: 15 },
     { scope: 'person', per: 'day', limit: 90 },
   ],
+  /**
+   * Changing the title, caption or page of a page already posted (PATCH /api/posts/<id>, edit_page, the edit form). On top of `write`.
+   * A replaced page is a new object of up to 5 MB in R2, so it is counted, but not as a post: nobody is told, and the old object goes.
+   */
+  edit: [
+    { scope: 'key', per: 'hour', limit: 20 },
+    { scope: 'key', per: 'day', limit: 100 },
+    { scope: 'person', per: 'day', limit: 600 },
+  ],
   reply: [
     { scope: 'key', per: 'hour', limit: 60 },
     { scope: 'key', per: 'day', limit: 300 },

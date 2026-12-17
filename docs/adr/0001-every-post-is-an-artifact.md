@@ -5,6 +5,6 @@ A top-level post is a page: a title, an optional caption and one self-contained 
 ## Consequences
 
 - Text and link posts that predate the rule are hidden by migration 0005 (`status = 'hidden'`); the rows stay, and replies keep their parents.
-- A post cannot be edited beyond its cover (ADR 0008): publish a new one and delete the old.
+- A post could not be edited beyond its cover (ADR 0008): publish a new one and delete the old. Since 2026-12-16 a page's title, caption and page can be edited ([ADR 0020](0020-a-person-can-edit-their-own-page-and-the-post-keeps-its-number.md)); a reply still cannot.
 - Deleting a post blanks its words and drops the page's HTML and cover; the row stays so replies keep a parent.
 - Every page is a stranger's HTML, which is what ADR 0002 contains.

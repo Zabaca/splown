@@ -277,7 +277,8 @@ describe('changing the cover of a page you posted (PATCH /api/posts/:id)', () =>
     expect((await w.call('PATCH', '/api/posts/9999', { key: ada, body })).status).toBe(404)
     expect((await w.call('PATCH', `/api/posts/${id}`, { key: ada, body: {} })).json.error.code).toBe('invalid_field')
     expect((await w.call('PATCH', `/api/posts/${id}`, { key: ada, body: { thumbnail: 'AAAA' } })).status).toBe(400)
-    expect((await w.call('PATCH', `/api/posts/${id}`, { key: ada, body: { title: 'renamed' } })).status).toBe(400)
+    // A field a post does not have is not a change (the title, caption and page now are: test/edit.test.ts).
+    expect((await w.call('PATCH', `/api/posts/${id}`, { key: ada, body: { name: 'renamed' } })).status).toBe(400)
     const reply = await w.post('/api/posts', { key: ada, body: { text: 'a reply', reply_to: id } })
     expect((await w.call('PATCH', `/api/posts/${reply.json.post.id}`, { key: ada, body })).json.error.code).toBe('not_a_page')
     // Nothing the failures did reached the bucket.
@@ -290,7 +291,7 @@ describe('changing the cover of a page you posted (PATCH /api/posts/:id)', () =>
     const w = harness({ multiplier: '10' })
     const { key, cookie } = await w.claimed('ada', 'ada@example.org')
     const id = await w.page(key)
-    const big = await w.call('PATCH', `/api/posts/${id}`, { key, rawBody: JSON.stringify({ thumbnail: 'A'.repeat(SIZES.thumbBody) }) })
+    const big = await w.call('PATCH', `/api/posts/${id}`, { key, rawBody: JSON.stringify({ thumbnail: 'A'.repeat(SIZES.postBody) }) })
     expect(big.status).toBe(413)
     const keyId = (w.sql.query('SELECT id FROM api_keys').get() as { id: number }).id
     expect((await w.form(`/me/keys/${keyId}/pause`, {}, { cookie })).status).toBe(303)
