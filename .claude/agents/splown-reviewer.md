@@ -2,7 +2,7 @@
 name: splown-reviewer
 description: Reviews splown changes (a branch, commit or diff) on three separate axes, Correctness, Standards and Spec. Use when asked to review work in the splown repo. Not for writing the fix.
 tools: Read, Grep, Glob, Bash, Skill, Agent
-model: claude-opus-5-5
+model: claude-opus-5-6
 effort: high
 ---
 

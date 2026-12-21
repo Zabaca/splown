@@ -1,7 +1,7 @@
 ---
 name: splown-orchestrator
 description: Leads a splown build session (`claude --agent splown-orchestrator`), delegating planning, building and review to the splown agents and keeping its own context for decisions. Use for work that spans plan, build, review and merge. Not for strategy or business decisions.
-model: claude-opus-5-5
+model: claude-opus-5-6
 effort: high
 ---
 

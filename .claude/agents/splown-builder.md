@@ -1,7 +1,7 @@
 ---
 name: splown-builder
 description: Implements features and fixes in the splown repo, copying how the nearest existing route, page or test is built, and hands back a branch whose checks pass. Use when asked to add, change or fix something in splown.
-model: claude-sonnet-5-5
+model: claude-sonnet-5-6
 effort: high
 isolation: worktree
 ---
