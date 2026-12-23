@@ -78,7 +78,7 @@ Failure modes that come from how splown is built: what a change can break even w
 - zbc applies migrations before the new Worker is served, and the old Worker keeps running for a few seconds after. A migration must not break the Worker already deployed: add before you use, and drop only what no deployed code reads.
 - The tests build the database with one `db.run()` per migration file, and bun:sqlite reports an error only from the last statement, so a broken statement mid-file can pass `bun test`. Run a new migration on a local D1 too (`bun run dev` applies them).
 - `HTML_MAX_BYTES` in `src/validate.ts` and the CHECK on `artifacts.bytes` are the same number in two places; changing one alone refuses pages or lets the database refuse them (ADR 0010).
-- `packages/infra/modules/` are copies with `d1Databases` and `r2Buckets`, which stock zbc lacks. `zbc update` or re-vendoring them drops both, and an apply would then deploy a Worker with no migration run and no bucket made.
+- `packages/infra/modules/cloudflare` is this project's own, with `d1Databases` and `r2Buckets`, which stock zbc's lacks. `zbc update` keeps it; `--overwrite-module cloudflare`, `--overwrite-edits` or re-vendoring drops both, and an apply would then deploy a Worker with no migration run and no bucket made.
 - `test/wrangler.test.ts` pins the bindings to D1, R2, rate limits and mail. A KV namespace, Durable Object or queue needs a module capability first (ADR 0007 says why OAuth lives in D1). Rate-limit namespace ids are unique in the Cloudflare account: splown uses 7401 to 7404, the space 7301 to 7304.
 - The Worker `feed`, database `feed-records`, bucket `feed-artifacts` and the splown.com custom domain are never renamed or deleted, and `zbc destroy` is never run.
 

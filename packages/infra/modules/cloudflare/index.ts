@@ -59,14 +59,14 @@ function resolveWrangler(workdir: string): { cmd: string; pre: string[] } {
   if (fs.existsSync(local)) return { cmd: local, pre: [] }
   // Fall back to bunx on the NODE runtime. Never pass --bun: wrangler under
   // the bun runtime exits 0 after uploading the version but silently skips the
-  // deploy/trigger step (2026-07-12 lov incident in Zabaca/ceo: three green
-  // applies, zero code deployed).
+  // deploy/trigger step (seen 2026-07-12: three green applies, zero code
+  // deployed).
   return { cmd: 'bunx', pre: ['wrangler'] }
 }
 
 /**
  * Whether wrangler's output says a deploy happened. A Worker with a route or a workers.dev address prints "Deployed <name> triggers".
- * A Worker with no address at all (the knowledge app, which only bindings reach) prints "No targets deployed for <name>" instead,
+ * A Worker with no address at all (one only bindings reach) prints "No targets deployed for <name>" instead,
  * though it uploaded and activated a version. That form counts only beside both "Uploaded <name>" and "Current Version ID:", the two
  * lines the --bun incident's silent skip never printed, so the guard against an exit 0 that deployed nothing still holds.
  */
@@ -123,7 +123,7 @@ export type ClassHomeCheck = { worker: string; binding: string; expected: string
 export type ClassHomeGuard = { checks: ClassHomeCheck[]; hint?: string }
 
 /**
- * Where a Durable Object class lives, for the guard on an apply during a transfer between Workers (option 01 of docs/problems/space-is-a-front-door-before-four-apps; the first move, the knowledge store, is docs/space-installs/zabaca/one-worker-u2.md). `bindings` is the `bindings` array of the Worker's LIVE settings
+ * Where a Durable Object class lives, for the guard on an apply during a transfer between Workers (a class moves in a fixed order of deploys). `bindings` is the `bindings` array of the Worker's LIVE settings
  * (`GET /accounts/<id>/workers/scripts/<name>/settings`); a class bound with no `script_name` is the Worker's own, and one bound with a `script_name` is that Worker's.
  * `check.expected` is where the file about to be deployed (or the state it relies on) puts it. Returns the reason to refuse, or null to go ahead; a Worker with no such binding live (a first deploy)
  * has nothing to contradict. Pure, so a test can pin it.
@@ -332,19 +332,19 @@ export const cloudflareModule = defineModule({
     wranglerEnv: z.string().optional(),
     /**
      * A wrangler config file other than the package's `wrangler.jsonc` (`--config <file>`, relative to `workdir`): ONE STEP of a Durable Object class's transfer between
-     * Workers. Cloudflare moves a class in a fixed order of deploys (option 01 of docs/problems/space-is-a-front-door-before-four-apps), and some of them are different files (a Worker on `exports` that expects the class, one that has handed
-     * it over; the first move's runbook is docs/space-installs/zabaca/one-worker-u2.md, and its instances picked the file by an environment variable, deleted with its cleanup). The expressive part
+     * Workers. Cloudflare moves a class in a fixed order of deploys, and some of them are different files (a Worker on `exports` that expects the class, one that has handed
+     * it over). The expressive part
      * (`exports`, `expecting-transfer`, `transferred`, `script_name`) is wrangler's own and lives in those files; this only lets an instance pick one. Do NOT use it for a
      * Worker built by Vite (the deploy is of the build's output, which a `--config` would bypass): such an instance picks the file in its build command instead.
      */
     wranglerConfig: z.string().optional(),
     /**
-     * A guard for an apply that is not one of its Worker's own steps, while a Durable Object class is mid-transfer between Workers (option 01 of docs/problems/space-is-a-front-door-before-four-apps): before anything is built or
+     * A guard for an apply that is not one of its Worker's own steps, while a Durable Object class is mid-transfer between Workers: before anything is built or
      * deployed, each check's Worker's LIVE binding is read from Cloudflare, and the apply is refused when one contradicts where the file about to be deployed (or the state it relies on) puts the class
      * (`expected`: null for that Worker's own class, or the name of the Worker whose class it is bound to by `script_name`). Why: after the class has moved, the pre-move file would declare it live again
-     * and Cloudflare would provision a new, empty store beside the stored one, and another instance's apply (the inbox imports `knowledge`) can trigger that. An instance sets it unless the step
-     * it deploys is one of its OWN whose live state contradicts the default file (a Worker's own step is the operator's word; another Worker's is not; the U2 move's instances picked the step by an environment variable, deleted with its cleanup). `hint` is the sentence the refusal ends with. Refuses on a contradiction, goes ahead for a Worker
-     * that does not exist yet, and fails if the settings cannot be read. NO INSTANCE USES IT NOW, AND IT STAYS ON PURPOSE: the next move of a class between Workers needs the same guard, and so do `wranglerConfig`, `deployArguments` and packages/infra/src/transfer.ts. (The `knowledge`, `meet`, `inbox` and `space` instances used it for the three moves of option 01 of space-is-a-front-door-before-four-apps.)
+     * and Cloudflare would provision a new, empty store beside the stored one, and the apply of another instance that imports this one can trigger that. An instance sets it unless the step
+     * it deploys is one of its OWN whose live state contradicts the default file (a Worker's own step is the operator's word; another Worker's is not). `hint` is the sentence the refusal ends with. Refuses on a contradiction, goes ahead for a Worker
+     * that does not exist yet, and fails if the settings cannot be read. NO INSTANCE USES IT NOW, AND IT STAYS ON PURPOSE: the next move of a class between Workers needs the same guard, and so do `wranglerConfig`, `deployArguments` and packages/infra/src/transfer.ts.
      */
     classHome: z
       .object({ checks: z.array(z.object({ worker: z.string(), binding: z.string(), expected: z.string().nullable() })).min(1), hint: z.string().optional() })
@@ -383,8 +383,8 @@ export const cloudflareModule = defineModule({
      * else never reaches the Worker, and those who do arrive carrying a
      * `cf-access-jwt-assertion` header the Worker can read for identity.
      *
-     * Why this exists: recon was deployed on 2026-07-30 with Access left as a
-     * manual dashboard step, so for twenty minutes recon.zabaca.com was fully
+     * Why this exists: an app was deployed on 2026-07-30 with Access left as a
+     * manual dashboard step, so for twenty minutes it was fully
      * public and reported every anonymous visitor as the operator. "Who may
      * reach this app" is exactly the kind of state that must not live only in
      * a dashboard, for the same reason `zoneSettings` exists: an operator
@@ -427,17 +427,17 @@ export const cloudflareModule = defineModule({
      */
     accessOrganization: z
       .object({
-        /** Display name, e.g. `Zabaca`. */
+        /** Display name, e.g. `Example Co`. */
         name: z.string(),
-        /** Login hostname, e.g. `zabaca.cloudflareaccess.com`. Globally unique across Cloudflare. */
+        /** Login hostname, e.g. `example.cloudflareaccess.com`. Globally unique across Cloudflare. */
         authDomain: z.string(),
       })
       .optional(),
     access: z
       .object({
         /**
-         * Hostname to protect, e.g. `recon.zabaca.com`. It may carry a path
-         * (`meet.zabaca.com/start`), and then only that path and everything under
+         * Hostname to protect, e.g. `app.example.com`. It may carry a path
+         * (`app.example.com/start`), and then only that path and everything under
          * it is behind Access while the rest of the host stays public: the
          * application is made on exactly this string, the way `bypassPaths` makes
          * its applications. An instance that does this must have its Worker verify
@@ -455,8 +455,8 @@ export const cloudflareModule = defineModule({
          *
          * For machine callers that cannot hold a browser session. The Worker
          * MUST authenticate these paths itself: bypass means Access steps
-         * aside, not that the path is safe. recon's `/api/runs` carries a
-         * `Bearer $RUNNER_TOKEN` check that is closed when the secret is unset.
+         * aside, not that the path is safe: such a path carries its own
+         * bearer check that is closed when the secret is unset.
          *
          * A Cloudflare service token is the tighter answer and keeps the path
          * off the public internet entirely. See `serviceTokens` below, which
@@ -730,7 +730,7 @@ export const cloudflareModule = defineModule({
       // Secret targeting: wrangler's `secret put --env <e>` ALWAYS derives the
       // legacy `<name>-<e>` script (ignoring --name AND an env-level `name` in
       // wrangler.jsonc; observed 2026-07-16, GCAL secrets landing on a phantom
-      // foothill-metabolic-production while the deploy served foothill-metabolic).
+      // `<name>-production` script while the deploy served `<name>`).
       // So when workerName pins the script, target secrets by --name ALONE.
       const secretArgs = ['secret', 'put', name]
       if (config.workerName) secretArgs.push('--name', config.workerName)
