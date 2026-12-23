@@ -99,6 +99,22 @@ function wrangler(workdir: string, args: string[], env: NodeJS.ProcessEnv, input
 }
 
 /**
+ * The config file a wrangler call names: every call for an instance names the one its deploy named. Without it wrangler reads the folder's own wrangler.jsonc, so a call for
+ * `feed-backup` (workdir '.', backup/wrangler.jsonc) would work on `feed`, the Worker behind splown.com.
+ */
+export function configArguments(config: { wranglerConfig?: string }): string[] {
+  return config.wranglerConfig ? ['--config', config.wranglerConfig] : []
+}
+
+/** What `destroy` hands to `wrangler delete`. */
+export function deleteArguments(config: { wranglerEnv?: string; workerName?: string; wranglerConfig?: string }): string[] {
+  const args = ['delete', '--force', ...configArguments(config)]
+  if (config.wranglerEnv) args.push('--env', config.wranglerEnv)
+  if (config.workerName) args.push('--name', config.workerName)
+  return args
+}
+
+/**
  * The arguments of `wrangler deploy` for a config. Pure, so a test can pin what a sitting will run: `--config` for a stage of a Durable Object
  * transfer (below), `--env`, `--name`, the container rollout, and each `--var`.
  */
@@ -582,7 +598,7 @@ export const cloudflareModule = defineModule({
         throw new Error(`D1 database ${name} lookup failed (${res.status}): ${(await res.text()).slice(0, 200)}`)
       }
       if (!migrate) continue
-      const said = wrangler(workdir, ['d1', 'migrations', 'apply', name, '--remote'], env)
+      const said = wrangler(workdir, ['d1', 'migrations', 'apply', name, '--remote', ...configArguments(config)], env)
       const summary = said
         .split('\n')
         .map((line) => line.trim())
@@ -732,7 +748,7 @@ export const cloudflareModule = defineModule({
       // wrangler.jsonc; observed 2026-07-16, GCAL secrets landing on a phantom
       // `<name>-production` script while the deploy served `<name>`).
       // So when workerName pins the script, target secrets by --name ALONE.
-      const secretArgs = ['secret', 'put', name]
+      const secretArgs = ['secret', 'put', name, ...configArguments(config)]
       if (config.workerName) secretArgs.push('--name', config.workerName)
       else if (config.wranglerEnv) secretArgs.push('--env', config.wranglerEnv)
       wrangler(workdir, secretArgs, env, value)
@@ -772,10 +788,7 @@ export const cloudflareModule = defineModule({
     // already gone. --env / --name target the same worker `apply` deployed
     // (named environment and/or per-PR preview name).
     try {
-      const deleteArgs = ['delete', '--force']
-      if (config.wranglerEnv) deleteArgs.push('--env', config.wranglerEnv)
-      if (config.workerName) deleteArgs.push('--name', config.workerName)
-      wrangler(workdir, deleteArgs, env)
+      wrangler(workdir, deleteArguments(config), env)
       console.log('  Deleted Worker')
     } catch (err) {
       console.log(`  Worker delete skipped: ${(err as Error).message}`)
