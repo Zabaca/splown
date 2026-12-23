@@ -99,6 +99,18 @@ function wrangler(workdir: string, args: string[], env: NodeJS.ProcessEnv, input
 }
 
 /**
+ * What `destroy` hands to `wrangler delete`. The config file goes along whenever the deploy named one: without it wrangler reads the folder's own wrangler.jsonc, so
+ * destroying `feed-backup` (workdir '.', backup/wrangler.jsonc) would have deleted `feed`, the Worker behind splown.com.
+ */
+export function deleteArguments(config: { wranglerEnv?: string; workerName?: string; wranglerConfig?: string }): string[] {
+  const args = ['delete', '--force']
+  if (config.wranglerConfig) args.push('--config', config.wranglerConfig)
+  if (config.wranglerEnv) args.push('--env', config.wranglerEnv)
+  if (config.workerName) args.push('--name', config.workerName)
+  return args
+}
+
+/**
  * The arguments of `wrangler deploy` for a config. Pure, so a test can pin what a sitting will run: `--config` for a stage of a Durable Object
  * transfer (below), `--env`, `--name`, the container rollout, and each `--var`.
  */
@@ -772,10 +784,7 @@ export const cloudflareModule = defineModule({
     // already gone. --env / --name target the same worker `apply` deployed
     // (named environment and/or per-PR preview name).
     try {
-      const deleteArgs = ['delete', '--force']
-      if (config.wranglerEnv) deleteArgs.push('--env', config.wranglerEnv)
-      if (config.workerName) deleteArgs.push('--name', config.workerName)
-      wrangler(workdir, deleteArgs, env)
+      wrangler(workdir, deleteArguments(config), env)
       console.log('  Deleted Worker')
     } catch (err) {
       console.log(`  Worker delete skipped: ${(err as Error).message}`)
